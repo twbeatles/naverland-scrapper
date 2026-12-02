@@ -84,3 +84,22 @@ def build_grid_sweep_coords(
         seen.add(rounded)
         deduped.append(clamped)
     return deduped
+
+# >>> fast-anything: src.core.services.map_geometry.build_grid_sweep_coords >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable src.core.services.map_geometry.build_grid_sweep_coords
+def _fast_anything_load():
+    import os, sys
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.fast/lib"))
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_src_core_services_map_geometry_build_grid_sweep_coords import build_grid_sweep_coords  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return build_grid_sweep_coords
+build_grid_sweep_coords = _fast_anything_load() or build_grid_sweep_coords
+del _fast_anything_load
+# <<< fast-anything: src.core.services.map_geometry.build_grid_sweep_coords <<<

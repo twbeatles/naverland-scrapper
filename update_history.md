@@ -1,5 +1,17 @@
 # Update History
 
+## 2026-12-02: v15.12 Rust 이식 릴리즈 (파싱 1.7배, 동작 변경 없음)
+
+- `APP_VERSION` v15.12, README 배지, `docs/RELEASE_NOTES_v15.12.md` 신규, `release.yml` 노트 경로 갱신.
+- fast-anything Rust 포트 4종 활성: `parse_fin_map_link` 30배·`lz_decompress_from_uri` 21배·
+  `decode_layer_stack` 15배·`build_grid_sweep_coords` 13배 (per-call, 전수 리플레이 검증).
+  프로브 워크로드 514ms → 319ms (중앙값 1.7배).
+- 미활성 유지 2종: `parse_fin_article_list` 0.8배(느려짐), `normalize_article_payload`
+  벽시계 필드(`수집시각`)로 verify 불가. 상세: `docs/FAST_ANYTHING_BOTTLENECK_ANALYSIS_2026-12-02.md`.
+- 스왑 블록 4건에 pyright per-line ignore 추가 → pyright 0 errors.
+  검증: CI 서브셋 440 passed + subtests 33 passed, preflight green.
+- 릴리즈 방식: `v15.12` 태그 → GitHub Actions 서명 빌드·릴리즈 게시·`updates/latest.json` 갱신.
+
 ## 2026-11-25: v15.11 릴리즈 준비 (v15.10은 태그 없이 v15.11에 포함)
 
 - `APP_VERSION` v15.11, README 배지, `docs/RELEASE_NOTES_v15.11.md` 신규, `release.yml` 노트 경로 갱신. v15.10 태그가 원격에 없어 미출시분(fin 전환·updater·UA·A07·쌍 대기)을 v15.11 한 릴리스로 묶음. AGENTS/claude 메모 버전 동기화

@@ -221,3 +221,60 @@ def parse_fin_map_link(url: str) -> dict[str, Any]:
             is_villa = str(search.get("isVilla", "") or "").lower() == "true"
             result["asset_type"] = "VL" if is_villa else "APT"
     return result
+
+# >>> fast-anything: src.core.services.fin_land_codec.lz_decompress_from_uri >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable src.core.services.fin_land_codec.lz_decompress_from_uri
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.fast/lib"))
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_src_core_services_fin_land_codec_lz_decompress_from_uri import lz_decompress_from_uri  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return lz_decompress_from_uri
+lz_decompress_from_uri = _fast_anything_load() or lz_decompress_from_uri
+del _fast_anything_load
+# <<< fast-anything: src.core.services.fin_land_codec.lz_decompress_from_uri <<<
+
+# >>> fast-anything: src.core.services.fin_land_codec.decode_layer_stack >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable src.core.services.fin_land_codec.decode_layer_stack
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.fast/lib"))
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_src_core_services_fin_land_codec_decode_layer_stack import decode_layer_stack  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return decode_layer_stack
+decode_layer_stack = _fast_anything_load() or decode_layer_stack
+del _fast_anything_load
+# <<< fast-anything: src.core.services.fin_land_codec.decode_layer_stack <<<
+
+# >>> fast-anything: src.core.services.fin_land_codec.parse_fin_map_link >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable src.core.services.fin_land_codec.parse_fin_map_link
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.fast/lib"))
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_src_core_services_fin_land_codec_parse_fin_map_link import parse_fin_map_link  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return parse_fin_map_link
+parse_fin_map_link = _fast_anything_load() or parse_fin_map_link
+del _fast_anything_load
+# <<< fast-anything: src.core.services.fin_land_codec.parse_fin_map_link <<<
