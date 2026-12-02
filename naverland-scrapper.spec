@@ -175,6 +175,39 @@ if bundle_chromium:
     except Exception as exc:
         print(f"[spec] Chromium bundle detection failed: {exc}")
 
+# ── Datas (fast-anything Rust ports) ────────────────────────────────────
+# Swap blocks appended by `fast-anything enable` resolve `<repo>/.fast/lib`
+# via `__file__` (src/core/services/* → up 3 levels → .fast/lib). Frozen
+# modules keep the same relative layout under _MEIPASS, so bundling the
+# built extensions at `.fast/lib` lets the frozen app use the Rust ports.
+# Only ports with a swap block in src/ are bundled (verified-but-off and
+# mismatched ports stay out). A fresh clone without `fast-anything build`
+# falls back to pure Python by design (the swap catches ImportError) —
+# warn, don't fail.
+_fast_lib = project_dir / ".fast" / "lib"
+_fast_enabled: set[str] = set()
+for _src_file in project_dir.glob("src/**/*.py"):
+    try:
+        _text = _src_file.read_text(encoding="utf-8")
+    except OSError:
+        continue
+    for _line in _text.splitlines():
+        _line = _line.strip()
+        if _line.startswith("# >>> fast-anything: ") and _line.endswith(" >>>"):
+            _fast_enabled.add(_line[len("# >>> fast-anything: "):-len(" >>>")])
+_fast_pyds = []
+for _port_id in sorted(_fast_enabled):
+    _pyd = _fast_lib / ("fa_" + _port_id.replace(".", "_") + ".pyd")
+    if _pyd.is_file():
+        _fast_pyds.append(_pyd)
+        datas.append((str(_pyd), ".fast/lib"))
+    else:
+        print(f"[spec] port enabled but not built: {_port_id} (run `fast-anything build`)")
+if _fast_pyds:
+    print(f"[spec] bundled {len(_fast_pyds)} fast-anything port(s) from .fast/lib")
+else:
+    print("[spec] no enabled fast-anything ports bundled; frozen app will use pure Python.")
+
 # ── Excludes (aggressive size guard) ──────────────────────────────────
 excludes: list[str] = [
     # Dev / test

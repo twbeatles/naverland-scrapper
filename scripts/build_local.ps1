@@ -40,6 +40,12 @@ if (-not $SkipTests) {
 $env:NAVERLAND_ONEFILE = if ($OneFile) { "1" } else { "0" }
 $env:NAVERLAND_BUNDLE_CHROMIUM = if ($Slim) { "0" } else { "1" }
 
+Write-Host "== Rust ports (fast-anything) =="
+& fast-anything build
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "fast-anything build failed; frozen app will use pure Python fallback." -ForegroundColor Yellow
+}
+
 Write-Host "== PyInstaller =="
 & $venvPython -m PyInstaller --clean --noconfirm naverland-scrapper.spec
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -1,4 +1,4 @@
-APP_VERSION = "v15.12"
+APP_VERSION = "v15.13"
 
 # This public key is embedded in release builds.  Configure it once using the
 # release checklist; the matching private key belongs only in GitHub Secrets.

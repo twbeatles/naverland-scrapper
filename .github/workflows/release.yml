@@ -27,6 +27,20 @@ jobs:
         with:
           python-version: "3.15"
           cache: pip
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build Rust ports
+        shell: pwsh
+        run: |
+          npm install -g @el4cteo/fast-anything
+          fast-anything build
+          if ($LASTEXITCODE -ne 0) { throw "fast-anything build failed" }
+          $pyds = Get-ChildItem .fast/lib -Filter 'fa_*.pyd'
+          if ($null -eq $pyds) { throw ".fast/lib has no built ports" }
+          $pyds | ForEach-Object { Write-Host $_.Name }
       - name: Install and test
         run: |
           python -m pip install --upgrade pip
@@ -55,7 +69,7 @@ jobs:
           "ARTIFACT=$artifact" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
       - uses: softprops/action-gh-release@v3
         with:
-          body_path: docs/RELEASE_NOTES_v15.12.md
+          body_path: docs/RELEASE_NOTES_v15.13.md
           files: |
             ${{ env.ARTIFACT }}
             ${{ runner.temp }}/latest.json

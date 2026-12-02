@@ -8,6 +8,7 @@ from unittest.mock import patch
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from src.utils.preflight import (
+    RUST_PORTED_FUNCTIONS,
     _find_browser_executable_under,
     find_conflict_markers,
     find_missing_dependencies,
@@ -15,6 +16,7 @@ from src.utils.preflight import (
     get_effective_crawl_engine,
     inspect_qfluentwidgets_binding,
     run_preflight_checks,
+    rust_port_status,
 )
 
 
@@ -419,6 +421,15 @@ class TestPreflight(unittest.TestCase):
             self.assertTrue(
                 any("qfluentwidgets" in err and "PySide6" in err for err in errors)
             )
+
+
+    def test_rust_port_status_reports_known_ports_without_crashing(self):
+        status = rust_port_status()
+        self.assertEqual(
+            [port_id for port_id, _ in status],
+            [f"{module}.{func}" for module, func in RUST_PORTED_FUNCTIONS],
+        )
+        self.assertTrue(all(isinstance(on, bool) for _, on in status))
 
 
 if __name__ == "__main__":

@@ -17,9 +17,10 @@ were ported to Rust and verified call-by-call against recorded real calls.
   never replay identically. Both stay on the original Python.
 - Original code stays in place: set `FAST_ANYTHING_DISABLE=1` to run it, or
   `fast-anything disable <id>` to remove a swap.
-- Packaging note: the frozen EXE in v15.12 runs the original Python path
+- Packaging note: the v15.12 frozen EXE runs the original Python path
   (`.fast/lib` binaries are build-local by design, so the swap falls back
-  safely). The 1.7× figure is from source runs; frozen bundling is follow-up work.
+  safely). The 1.7× figure is from source runs. v15.13 bundles the ports
+  into the EXE (see `RELEASE_NOTES_v15.13.md`).
 
 ## Verified
 

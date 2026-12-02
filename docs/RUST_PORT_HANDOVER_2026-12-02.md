@@ -43,6 +43,15 @@ python -m pytest -q
   (생성 블록 내 주석이라 `disable` 시 함께 제거됨, 재`enable` 시 다시 필요).
 - 되돌리기: `fast-anything disable <id>` (fin_land_codec 3종·map_geometry 1종 개별 가능).
 
+## 후속 (v15.13): frozen EXE 번들
+
+- spec이 활성 스왑 4종의 `.pyd`를 `.fast/lib`으로 번들 (미빌드 시 경고 후 폴백).
+- `build_local.ps1`·`release.yml`에 `fast-anything build` 단계 추가.
+- `preflight.rust_port_status()` + `--preflight` 출력 + `test_preflight` 상태 테스트.
+- 검증: 아카이브 4개 `.pyd`, 격리 프로브로 frozen `__file__` 경로 확인,
+  동일 인터프리터 import, onefile·onedir preflight exit 0.
+- `build_local.ps1` 신규 EXE 선택 버그 수정.
+
 ## 확인된 사실 (재측정 불필요)
 
 - 브릿지는 PyO3 `&Bound<'_, PyAny>` 직접 전달, JSON 경계 비용 없음.

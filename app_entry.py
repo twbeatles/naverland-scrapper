@@ -93,12 +93,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.preflight:
-        from src.utils.preflight import run_preflight_checks
+        from src.utils.preflight import run_preflight_checks, rust_port_status
 
         ok, errors = run_preflight_checks(profile="full")
         # In windowed builds prints are not visible, but exit code is still useful for CI.
         for msg in errors:
             print(msg)
+        status = rust_port_status()
+        active = [port_id.rsplit(".", 1)[-1] for port_id, on in status if on]
+        print(
+            f"rust_ports: {len(active)}/{len(status)} active"
+            + (f" ({', '.join(active)})" if active else " (pure Python fallback)")
+        )
         return 0 if ok else 1
 
     if args.live_smoke:

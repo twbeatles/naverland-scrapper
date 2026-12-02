@@ -1,5 +1,17 @@
 # Update History
 
+## 2026-12-02: v15.13 frozen EXE에 Rust 포트 번들 (v15.12 이식의 EXE 적용)
+
+- `APP_VERSION` v15.13, README 배지, `docs/RELEASE_NOTES_v15.13.md` 신규, `release.yml` 노트 경로 갱신.
+- spec에 `.fast/lib` 번들 추가(활성 스왑 4종만, 미빌드 시 경고 후 Python 폴백).
+  `build_local.ps1`·`release.yml`에 `fast-anything build` 단계 추가(CI는 Node 20+Rust stable 사용).
+- `src/utils/preflight.py`에 `rust_port_status()` 추가, `--preflight`가
+  `rust_ports: n/4 active`를 출력. `tests/test_preflight.py`에 상태 테스트 추가.
+- 검증: 아카이브 내 4개 `.pyd` 확인, frozen `__file__` 경로 프로브(격리 임시 빌드),
+  동일 인터프리터 import, onefile·onedir frozen preflight exit 0.
+- `build_local.ps1` 신규 EXE 선택 버그 수정(오래된 dist가 성공으로 오인되던 문제).
+- 릴리즈 방식: `v15.13` 태그 → GitHub Actions 서명 빌드·릴리즈 게시·`updates/latest.json` 갱신.
+
 ## 2026-12-02: v15.12 Rust 이식 릴리즈 (파싱 1.7배, 동작 변경 없음)
 
 - `APP_VERSION` v15.12, README 배지, `docs/RELEASE_NOTES_v15.12.md` 신규, `release.yml` 노트 경로 갱신.

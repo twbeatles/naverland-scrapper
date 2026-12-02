@@ -51,6 +51,35 @@ def is_frozen_runtime() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+# fast-anything ports enabled via source swap blocks. The swap prefers the
+# Rust build when importable, so a function whose __module__ is the fa_*
+# shim module is running Rust; otherwise it is the pure-Python fallback.
+RUST_PORTED_FUNCTIONS = [
+    ("src.core.services.fin_land_codec", "lz_decompress_from_uri"),
+    ("src.core.services.fin_land_codec", "decode_layer_stack"),
+    ("src.core.services.fin_land_codec", "parse_fin_map_link"),
+    ("src.core.services.map_geometry", "build_grid_sweep_coords"),
+]
+
+
+def rust_port_status() -> list[tuple[str, bool]]:
+    """Report (port id, Rust active?) for each enabled swap, without crashing."""
+    results: list[tuple[str, bool]] = []
+    for module_name, func_name in RUST_PORTED_FUNCTIONS:
+        port_id = f"{module_name}.{func_name}"
+        try:
+            module = importlib.import_module(module_name)
+            func = getattr(module, func_name, None)
+            active = bool(
+                func is not None
+                and str(getattr(func, "__module__", "")).startswith("fa_")
+            )
+        except Exception:
+            active = False
+        results.append((port_id, active))
+    return results
+
+
 def should_run_source_integrity_checks() -> bool:
     if is_frozen_runtime():
         return False
