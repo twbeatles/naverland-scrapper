@@ -51,6 +51,9 @@ python -m pytest -q
 - 검증: 아카이브 4개 `.pyd`, 격리 프로브로 frozen `__file__` 경로 확인,
   동일 인터프리터 import, onefile·onedir preflight exit 0.
 - `build_local.ps1` 신규 EXE 선택 버그 수정.
+- CI 교훈: `build`는 `.fast/state.json`(머신별, 미추적) 목록만 본다.
+  릴리즈 워크플로는 `scan → port`(활성 4종, 구현 보존 확인) → `build`로 재생성.
+  `state.json` 커밋 대신 재생성을 택함. 워크로드 머신 경로 하드코딩도 제거.
 
 ## 확인된 사실 (재측정 불필요)
 

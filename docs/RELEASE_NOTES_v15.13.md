@@ -1,4 +1,4 @@
-## Naverland Scrapper v15.13
+## Naverland Scrapper v15.13 (never published — superseded by v15.14)
 
 The frozen EXE now ships the Rust ports: the v15.12 speedup (1.7× on the
 CPU probe) applies to the installed app, not just source runs.

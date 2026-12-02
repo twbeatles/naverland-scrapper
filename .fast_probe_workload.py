@@ -1,7 +1,8 @@
 """fast-anything scan workload: pure-CPU paths at realistic volume (no network/GUI)."""
+import os
 import sys
 
-sys.path.insert(0, r"D:\twbeatles-repos\naverland-scrapper")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from src.core.services.fin_article_api import (
     fin_article_to_legacy,

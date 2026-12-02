@@ -32,15 +32,6 @@ jobs:
           node-version: "20"
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Build Rust ports
-        shell: pwsh
-        run: |
-          npm install -g @el4cteo/fast-anything
-          fast-anything build
-          if ($LASTEXITCODE -ne 0) { throw "fast-anything build failed" }
-          $pyds = Get-ChildItem .fast/lib -Filter 'fa_*.pyd'
-          if ($null -eq $pyds) { throw ".fast/lib has no built ports" }
-          $pyds | ForEach-Object { Write-Host $_.Name }
       - name: Install and test
         run: |
           python -m pip install --upgrade pip
@@ -48,6 +39,31 @@ jobs:
           python -I -c "import sys; sys.path.insert(0, '.'); from src.utils.preflight import find_qfluentwidgets_binding_mismatch as f; e = f(); print(e or 'qfluentwidgets: PySide6 OK'); raise SystemExit(1 if e else 0)"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pytest -q tests/test_app_entry.py tests/test_main_paths.py tests/test_update_manifest.py tests/test_update_installer.py
+      - name: Build Rust ports
+        # Fresh clones have no .fast/state.json (machine-local), and
+        # `fast-anything build` only sees ports listed there, so re-record
+        # the enabled ports here first. `port` never touches the committed
+        # src/lib.rs implementations (verified); it only refreshes
+        # recordings/TASK.md, which stay untracked.
+        shell: pwsh
+        run: |
+          npm install -g @el4cteo/fast-anything
+          fast-anything scan -- python .fast_probe_workload.py
+          if ($LASTEXITCODE -ne 0) { throw "fast-anything scan failed" }
+          foreach ($id in @(
+            'src.core.services.fin_land_codec.lz_decompress_from_uri',
+            'src.core.services.fin_land_codec.decode_layer_stack',
+            'src.core.services.fin_land_codec.parse_fin_map_link',
+            'src.core.services.map_geometry.build_grid_sweep_coords'
+          )) {
+            fast-anything port $id
+            if ($LASTEXITCODE -ne 0) { throw "fast-anything port $id failed" }
+          }
+          fast-anything build
+          if ($LASTEXITCODE -ne 0) { throw "fast-anything build failed" }
+          $pyds = Get-ChildItem .fast/lib -Filter 'fa_*.pyd'
+          if ($null -eq $pyds) { throw ".fast/lib has no built ports" }
+          $pyds | ForEach-Object { Write-Host $_.Name }
       - name: Build signed release
         shell: pwsh
         run: |
@@ -69,7 +85,7 @@ jobs:
           "ARTIFACT=$artifact" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
       - uses: softprops/action-gh-release@v3
         with:
-          body_path: docs/RELEASE_NOTES_v15.13.md
+          body_path: docs/RELEASE_NOTES_v15.14.md
           files: |
             ${{ env.ARTIFACT }}
             ${{ runner.temp }}/latest.json

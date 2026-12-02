@@ -1,5 +1,16 @@
 # Update History
 
+## 2026-12-02: v15.14 릴리즈 워크플로 수정 후 재배포 (v15.13 태그는 게시 없이 실패)
+
+- v15.13 Release 실행이 `Build Rust ports`에서 실패(`nothing ported yet`):
+  `fast-anything build`는 머신별 `.fast/state.json` 목록만 보는데 fresh clone에 없음.
+- 수정: 릴리즈 워크플로에서 `scan → port`(활성 4종) → `build` 순서로 재생성.
+  `port`는 커밋된 `src/lib.rs`를 건드리지 않음(격리 재현으로 확인). `state.json`은 계속 미추적.
+- `.fast_probe_workload.py` 머신 경로 하드코딩 제거(자기 위치 기준 `src/` 해석).
+- `APP_VERSION` v15.14, README 배지, `docs/RELEASE_NOTES_v15.14.md` 신규, `release.yml` 노트 경로 갱신.
+- 릴리즈 방식: `v15.14` 태그 → GitHub Actions 서명 빌드·릴리즈 게시·`updates/latest.json` 갱신.
+  (v15.13 태그는 게시물 없이 남는다.)
+
 ## 2026-12-02: v15.13 frozen EXE에 Rust 포트 번들 (v15.12 이식의 EXE 적용)
 
 - `APP_VERSION` v15.13, README 배지, `docs/RELEASE_NOTES_v15.13.md` 신규, `release.yml` 노트 경로 갱신.
