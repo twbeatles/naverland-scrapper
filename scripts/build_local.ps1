@@ -45,7 +45,7 @@ Write-Host "== PyInstaller =="
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "== Frozen preflight =="
-$exe = Get-ChildItem dist -Recurse -Filter "*.exe" | Where-Object { $_.Name -like "naverland*" } | Select-Object -First 1
+$exe = Get-ChildItem dist -Recurse -Filter "*.exe" | Where-Object { $_.Name -like "naverland*" } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if ($null -eq $exe) { throw "PyInstaller did not create an EXE" }
 & $exe.FullName --preflight
 if ($LASTEXITCODE -ne 0) { throw "Frozen preflight failed" }
