@@ -91,13 +91,18 @@ class CrawlerTabTaskOpsMixin:
         return -1
 
     def _append_task_row(self: Any, name, cid, asset_type="APT"):
+        # ISSUE-004: 수동 입력과 같은 숫자 검증을 모든 적재 경로에 적용한다.
+        cid_text = str(cid or "").strip()
+        if not cid_text or re.fullmatch(r"[0-9]+", cid_text) is None:
+            return False
         row = self.table_list.rowCount()
         self.table_list.insertRow(row)
         self.table_list.setItem(row, 0, QTableWidgetItem(str(name)))
-        self.table_list.setItem(row, 1, QTableWidgetItem(str(cid)))
+        self.table_list.setItem(row, 1, QTableWidgetItem(cid_text))
         self.table_list.setItem(
             row, 2, QTableWidgetItem(self._normalize_task_asset_type(asset_type))
         )
+        return True
 
     def _emit_task_duplicate_skip(self: Any, name, cid, asset_type="APT"):
         asset_token = self._normalize_task_asset_type(asset_type)
@@ -114,15 +119,14 @@ class CrawlerTabTaskOpsMixin:
     def add_task(self: Any, name, cid, asset_type="APT", *, log_duplicate=True):
         cid_text = str(cid or "").strip()
         asset_token = self._normalize_task_asset_type(asset_type)
-        if not cid_text:
+        if not cid_text or re.fullmatch(r"[0-9]+", cid_text) is None:
             return False
         name_text = self._normalize_task_name(name, cid_text)
         if self._find_task_row_by_cid(cid_text, asset_token) >= 0:
             if log_duplicate:
                 self._emit_task_duplicate_skip(name_text, cid_text, asset_token)
             return False
-        self._append_task_row(name_text, cid_text, asset_token)
-        return True
+        return bool(self._append_task_row(name_text, cid_text, asset_token))
 
     def _add_row(self: Any, name, cid, asset_type="APT"):
         return self.add_task(name, cid, asset_type)
@@ -262,7 +266,7 @@ class CrawlerTabTaskOpsMixin:
             asset_type = self._normalize_task_asset_type(
                 parsed.get("asset_type", "APT")
             )
-            if not cid:
+            if not cid or re.fullmatch(r"[0-9]+", cid) is None:
                 unreadable += 1
             elif self._add_row(f"단지_{cid}", cid, asset_type):
                 count += 1

@@ -56,3 +56,26 @@ class AppStatsScheduleGroupStateMixin:
         self.schedule_geo_lon.setEnabled(mode == "geo_sweep")
         if hasattr(self, "schedule_empty_label"):
             self.schedule_empty_label.setVisible(mode == "complex" and not has_groups)
+        skip_label = getattr(self, "schedule_skip_label", None)
+        if skip_label is not None:
+            try:
+                last_skip = settings.get("schedule_last_skip", {}) or {}
+            except Exception:
+                last_skip = {}
+            if isinstance(last_skip, dict) and last_skip.get("slot"):
+                # 리바인드 후 모듈 전역 참조가 불가하므로 라벨은 리터럴로 둔다.
+                reason_text = {
+                    "busy": "다른 수집이 진행 중이어서",
+                    "missing_geo_asset_type": "주택 종류가 선택되지 않아",
+                    "missing_group": "수집할 묶음이 없어",
+                    "no_target": "묶음에 수집할 단지가 없어",
+                    "no_trade_type": "거래 종류가 선택되지 않아",
+                }.get(str(last_skip.get("reason", "")), "예약 조건이 맞지 않아")
+                at_text = str(last_skip.get("at", "") or "").strip()
+                suffix = f" ({at_text})" if at_text else ""
+                skip_label.setText(
+                    f"최근 예약을 건너뛰었습니다{suffix}: {reason_text} 건너뛰었습니다."
+                )
+                skip_label.setVisible(True)
+            else:
+                skip_label.setVisible(False)

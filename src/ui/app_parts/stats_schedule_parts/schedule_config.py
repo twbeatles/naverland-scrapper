@@ -11,6 +11,35 @@ class AppStatsScheduleConfigMixin:
 
         def __getattr__(self, name: str) -> Any: ...
 
+    @staticmethod
+    def should_record_schedule_slot(reason) -> bool:
+        """지속 실패 사유면 슬롯 기록 대상이다.
+
+        같은 슬롯(날짜·시각·대상)에서는 다시 시도해도 결과가 같으므로,
+        슬롯을 기록해 catch-up 윈도우 안의 반복 시도를 멈춘다.
+        (리바인드 후 클래스명 참조가 불가하므로 판정 집합은 리터럴로 둔다.)
+        """
+        return str(reason or "") in {
+            "missing_geo_asset_type",
+            "missing_group",
+            "no_target",
+            "no_trade_type",
+        }
+
+    @staticmethod
+    def schedule_busy_retry_due(
+        last_attempt_mono, now_mono, cooldown_seconds=120
+    ) -> bool:
+        """busy 재시도 시점이 됐는지 판정한다(순수 함수, 기본 120초)."""
+        if last_attempt_mono is None:
+            return True
+        try:
+            return (float(now_mono) - float(last_attempt_mono)) >= float(
+                cooldown_seconds
+            )
+        except (TypeError, ValueError):
+            return True
+
     def _collect_schedule_config(self: Any):
         mode = str(self.schedule_mode_combo.currentData() or "complex")
         current = settings.get("schedule_config", {}) or {}

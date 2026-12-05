@@ -78,7 +78,11 @@ def main():
     _configure_stdio_encoding()
     _configure_qt_font_dir()
 
-    bootstrap_runtime_paths()
+    try:
+        bootstrap_runtime_paths()
+    except ValueError as exc:
+        print(f"데이터 경로 오류: {exc}")
+        return 2
     setup_logger()
     logger = get_logger("Main")
     cleanup_old_logs()

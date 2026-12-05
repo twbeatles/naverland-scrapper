@@ -4,6 +4,7 @@ import os
 import shutil
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 from src.utils.logger import get_logger
@@ -105,9 +106,27 @@ def _refresh_path_constants() -> None:
 
 
 def configure_paths(base_dir: Path | str) -> Path:
-    """Inject a runtime base directory for sandbox/worktree isolation."""
+    """Inject a runtime base directory for sandbox/worktree isolation.
+
+    ISSUE-002: 경로를 정규화하고 디렉터리 여부를 검증한다. 파일 경로이거나
+    디렉토리를 만들 수 없으면 즉시 ValueError로 실패한다.
+    """
     global _configured_base_dir
-    _configured_base_dir = Path(base_dir)
+    try:
+        resolved = Path(base_dir).expanduser().resolve()
+    except OSError as exc:
+        raise ValueError(
+            f"데이터 경로를 확인할 수 없습니다: {base_dir} ({exc})"
+        ) from exc
+    if resolved.exists() and not resolved.is_dir():
+        raise ValueError(f"데이터 경로는 디렉토리여야 합니다: {resolved}")
+    try:
+        resolved.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ValueError(
+            f"데이터 디렉토리를 만들 수 없습니다: {resolved} ({exc})"
+        ) from exc
+    _configured_base_dir = resolved
     _refresh_path_constants()
     return BASE_DIR
 
@@ -120,7 +139,10 @@ def reset_configured_paths() -> None:
 
 
 def apply_runtime_path_overrides_from_env() -> Path | None:
-    """Apply NAVERLAND_DATA_DIR when set (preflight, live-smoke, GUI entry)."""
+    """Apply NAVERLAND_DATA_DIR when set (preflight, live-smoke, GUI entry).
+
+    값이 잘못되면 configure_paths가 ValueError를 발생시켜 부팅을 중단한다.
+    """
     raw = os.environ.get("NAVERLAND_DATA_DIR", "").strip()
     if not raw:
         return None
@@ -131,7 +153,45 @@ def bootstrap_runtime_paths() -> Path:
     """Apply env overrides, ensure runtime directories, and return BASE_DIR."""
     apply_runtime_path_overrides_from_env()
     ensure_directories()
+    cleanup_stale_temp_files()
     return get_base_dir()
+
+
+def cleanup_stale_temp_files(max_age_seconds: float = 86400) -> int:
+    """ISSUE-005: 비정상 종료로 남은 원자 교체용 임시 파일을 정리한다.
+
+    정상 종료 시에는 이미 정리되므로, 오래된 *.tmp만 지운다. 실행 중인
+    다른 인스턴스의 쓰기와 겹치지 않도록 age 기준을 둔다.
+    """
+    try:
+        cutoff = time.time() - max(0.0, float(max_age_seconds))
+    except (TypeError, ValueError):
+        cutoff = time.time() - 86400
+    cleaned = 0
+    roots = {get_data_dir(), get_log_dir(), get_base_dir() / "updates"}
+    for root in roots:
+        try:
+            if not root.is_dir():
+                continue
+            children = list(root.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            try:
+                if not child.is_file():
+                    continue
+                name = child.name
+                if not (name.endswith(".tmp") or name.startswith(".export-")):
+                    continue
+                if child.stat().st_mtime > cutoff:
+                    continue
+                child.unlink(missing_ok=True)
+                cleaned += 1
+            except OSError:
+                continue
+    if cleaned:
+        logger.debug(f"오래된 임시 파일 정리: {cleaned}건")
+    return cleaned
 
 
 def get_resource_path(relative_path):

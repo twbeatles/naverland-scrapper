@@ -3,7 +3,7 @@
 [![Python Version](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![UI Framework](https://img.shields.io/badge/UI-PySide6%20Fluent%20Widgets-0078D4?style=flat-square)](https://github.com/zhiyiYo/PySide6-Fluent-Widgets)
 [![Crawl Engine](https://img.shields.io/badge/Engine-Playwright%20Fast--Path-2EAD33?style=flat-square&logo=playwright&logoColor=white)](https://playwright.dev/)
-[![Version](https://img.shields.io/badge/Version-v15.14-orange?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/Version-v15.15-orange?style=flat-square)](#)
 
 **네이버 부동산 아파트·빌라 매물 수집, 가격 변동 추적, 예약 수집 및 Excel/CSV 내보내기를 지원하는 Windows 데스크톱 도구입니다.**
 
@@ -344,9 +344,12 @@ python app_entry.py --live-smoke --smoke-headless --live-smoke-detail-fields
 # 3. 특정 단지/매물 ID 대상 스모크 프로브 및 JSON 로그 출력
 python app_entry.py --live-smoke --smoke-complex-id 3833 --smoke-json-log ./logs/smoke_result.json
 
-# 4. 전체 단위/통합 테스트 실행
-python -m pytest -q
+# 4. 전체 단위/통합 테스트 실행 (약 5분 소요, Qt offscreen·임시 데이터 디렉터리로 격리 실행)
+$env:QT_QPA_PLATFORM='offscreen'; $env:PYTHONNOUSERSITE='1'; $env:NAVERLAND_SKIP_PLAYWRIGHT_BROWSER_CHECK='1'; python -m pytest -q
 ```
+
+> 테스트가 기본 데이터 폴더를 건드리지 않도록 `tests/conftest.py`가 매 테스트마다 임시 경로로 격리합니다.
+> Windows ARM64에서는 `cryptography` 하한이 분리 적용됩니다(`requirements.txt` 마커 참조). 설치 가능 여부는 `python -m pytest -q tests/test_requirements_pins.py`로 확인하세요.
 
 ---
 

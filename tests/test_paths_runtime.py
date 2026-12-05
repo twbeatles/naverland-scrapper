@@ -165,3 +165,68 @@ class TestRuntimePaths(unittest.TestCase):
             finally:
                 paths.reset_configured_paths()
             self._reload_paths()
+
+    def test_configure_paths_creates_missing_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox = Path(tmp) / "brand-new-root"
+            self.assertFalse(sandbox.exists())
+            paths = self._reload_paths()
+            try:
+                configured = paths.configure_paths(sandbox)
+                self.assertTrue(sandbox.is_dir())
+                self.assertTrue(configured.is_absolute())
+            finally:
+                paths.reset_configured_paths()
+            self._reload_paths()
+
+    def test_configure_paths_rejects_file_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "not-a-dir"
+            marker.write_text("x", encoding="utf-8")
+            paths = self._reload_paths()
+            try:
+                with self.assertRaises(ValueError):
+                    paths.configure_paths(marker)
+            finally:
+                paths.reset_configured_paths()
+            self._reload_paths()
+
+    def test_check_directory_writable(self):
+        from src.utils.preflight import check_directory_writable
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(check_directory_writable(Path(tmp)))
+            marker = Path(tmp) / "not-a-dir"
+            marker.write_text("x", encoding="utf-8")
+            self.assertIsNotNone(check_directory_writable(marker))
+
+    def test_cleanup_stale_temp_files(self):
+        import time as time_module
+
+        paths = self._reload_paths()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                sandbox = Path(tmp) / "cleanup-root"
+                paths.configure_paths(sandbox)
+                data_dir = paths.get_data_dir()
+                data_dir.mkdir(parents=True, exist_ok=True)
+                old_tmp = data_dir / ".export-abc123.tmp"
+                old_tmp.write_text("x", encoding="utf-8")
+                fresh_tmp = data_dir / ".export-fresh.tmp"
+                fresh_tmp.write_text("x", encoding="utf-8")
+                keeper = data_dir / "settings.json"
+                keeper.write_text("{}", encoding="utf-8")
+                old_normal = data_dir / "notes.txt"
+                old_normal.write_text("x", encoding="utf-8")
+                ancient = time_module.time() - 7200
+                os.utime(old_tmp, (ancient, ancient))
+                os.utime(old_normal, (ancient, ancient))
+                cleaned = paths.cleanup_stale_temp_files(max_age_seconds=3600)
+                self.assertEqual(cleaned, 1)
+                self.assertFalse(old_tmp.exists())
+                self.assertTrue(fresh_tmp.exists())
+                self.assertTrue(keeper.exists())
+                self.assertTrue(old_normal.exists())
+        finally:
+            paths.reset_configured_paths()
+        self._reload_paths()

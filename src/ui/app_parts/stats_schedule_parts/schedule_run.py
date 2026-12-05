@@ -61,8 +61,45 @@ class AppStatsScheduleRunMixin:
                 "schedule_config": config,
                 "schedule_geo_lat": config["geo"]["lat"],
                 "schedule_geo_lon": config["geo"]["lon"],
+                # 성공적으로 시작했으므로 이전 건너뜀 요약을 지운다.
+                "schedule_last_skip": {},
             }
         )
+
+    def _mark_schedule_slot_skipped(
+        self: Any, config: dict[str, Any], slot: str, reason: str, message: str
+    ) -> None:
+        """ISSUE-001: 지속 실패 슬롯을 기록해 같은 윈도우에서 다시 시도하지 않는다."""
+        self._remember_schedule_skip(slot, reason, message)
+        try:
+            config["last_run_slot"] = slot
+        except (TypeError, AttributeError):
+            return
+        settings.update(
+            {
+                "schedule_config": config,
+                "schedule_last_skip": {
+                    "slot": slot,
+                    "reason": str(reason or ""),
+                    "at": DateTimeHelper.now_string(),
+                    "message": str(message or ""),
+                },
+            }
+        )
+
+    @staticmethod
+    def _scheduled_trade_types_selected(tab: Any) -> bool:
+        """예약 시작 전 거래 종류가 하나라도 골라졌는지 확인한다(무인 팝업 방지)."""
+        for name in ("check_trade", "check_jeonse", "check_monthly"):
+            box = getattr(tab, name, None)
+            if box is None:
+                continue
+            try:
+                if bool(box.isChecked()):
+                    return True
+            except (AttributeError, RuntimeError, TypeError):
+                continue
+        return False
 
     def _check_schedule(self: Any):
         if not self.check_schedule.isChecked():
@@ -122,6 +159,13 @@ class AppStatsScheduleRunMixin:
         )
         lock_held = get_crawl_lock().is_held()
         if crawler_running or geo_running or lock_held:
+            # 일시적 busy: 슬롯은 비워 두되 120초 쿨다운으로 재시도를 늦춘다.
+            if not self.schedule_busy_retry_due(
+                getattr(self, "_last_schedule_busy_attempt", None),
+                time.monotonic(),
+            ):
+                return False
+            self._last_schedule_busy_attempt = time.monotonic()
             self._remember_schedule_skip(
                 active_slot,
                 "busy",
@@ -137,10 +181,19 @@ class AppStatsScheduleRunMixin:
                 default_to_all=raw_asset_types is None,
             )
             if not asset_types:
-                self._remember_schedule_skip(
+                self._mark_schedule_slot_skipped(
+                    config,
                     active_slot,
                     "missing_geo_asset_type",
                     "예약 수집을 시작하지 못했습니다. 「예약 수집」에서 주택 종류를 하나 이상 선택해 주세요.",
+                )
+                return False
+            if not self._scheduled_trade_types_selected(self.geo_tab):
+                self._mark_schedule_slot_skipped(
+                    config,
+                    active_slot,
+                    "no_trade_type",
+                    "예약 수집을 시작하지 못했습니다. 거래 종류(매매·전세·월세)를 하나 이상 선택해 주세요.",
                 )
                 return False
             self.tabs.setCurrentWidget(self.geo_tab)
@@ -166,7 +219,8 @@ class AppStatsScheduleRunMixin:
 
         gid = config.get("group_id", self.schedule_group_combo.currentData())
         if gid is None:
-            self._remember_schedule_skip(
+            self._mark_schedule_slot_skipped(
+                config,
                 active_slot,
                 "missing_group",
                 "예약 수집을 시작하지 못했습니다. 「예약 수집」에서 수집할 묶음을 골라 주세요.",
@@ -200,10 +254,20 @@ class AppStatsScheduleRunMixin:
             ui_logger.info(f"예약 작업 필터링: group={gid}, excluded_vl={excluded_vl}")
         if loaded_count <= 0:
             self._restore_crawler_tasks(previous_rows, previous_current_row)
-            self._remember_schedule_skip(
+            self._mark_schedule_slot_skipped(
+                config,
                 active_slot,
                 "no_target",
                 "예약 수집을 시작하지 못했습니다. 고른 묶음에 수집할 단지가 없습니다.",
+            )
+            return False
+        if not self._scheduled_trade_types_selected(self.crawler_tab):
+            self._restore_crawler_tasks(previous_rows, previous_current_row)
+            self._mark_schedule_slot_skipped(
+                config,
+                active_slot,
+                "no_trade_type",
+                "예약 수집을 시작하지 못했습니다. 거래 종류(매매·전세·월세)를 하나 이상 선택해 주세요.",
             )
             return False
         if self.crawler_tab.start_crawling():

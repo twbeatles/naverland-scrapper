@@ -8,5 +8,8 @@ matplotlib>=3.11.2
 openpyxl>=3.1.5
 plyer>=2.1.0
 psutil>=7.2.2
-cryptography>=50.0.2
+# ISSUE-003: 50.x에는 Windows ARM64용 wheel이 없어 해당 플랫폼에서는
+# pip가 wheel이 있는 최신 버전으로 해결할 수 있도록 하한을 분리한다.
+cryptography>=50.0.2; sys_platform != "win32" or platform_machine != "ARM64"
+cryptography>=46; sys_platform == "win32" and platform_machine == "ARM64"
 darkdetect>=0.8.0

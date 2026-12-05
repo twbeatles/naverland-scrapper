@@ -978,7 +978,9 @@ class TestUIWiring(unittest.TestCase):
             app.deleteLater()
             self._qt_app.processEvents()
 
-    def test_schedule_no_target_retry_within_same_window(self):
+    def test_schedule_no_target_records_slot_and_suppresses_retry(self):
+        # ISSUE-001: 지속 실패(no_target)는 슬롯을 기록해 같은 윈도우에서
+        # 다시 시도하지 않는다 (구 재시도 정책에서 변경된 계약).
         from PySide6.QtCore import QTime
 
         from src.ui.app import RealEstateApp
@@ -1026,11 +1028,16 @@ class TestUIWiring(unittest.TestCase):
                 ):
                     app._check_schedule()
                     self.assertEqual(
-                        app_settings.get("schedule_config", {}).get("last_run_slot"), ""
+                        app_settings.get("schedule_config", {}).get("last_run_slot"),
+                        "2026-03-19|09:00|complex|10",
+                    )
+                    self.assertEqual(
+                        app_settings.get("schedule_last_skip", {}).get("reason"),
+                        "no_target",
                     )
                     app._check_schedule()
 
-                mock_start.assert_called_once()
+                mock_start.assert_not_called()
                 self.assertEqual(
                     app_settings.get("schedule_config", {}).get("last_run_slot"),
                     "2026-03-19|09:00|complex|10",
@@ -1107,7 +1114,7 @@ class TestUIWiring(unittest.TestCase):
             app.deleteLater()
             self._qt_app.processEvents()
 
-    def test_schedule_no_target_restore_preserves_manual_tasks_and_keeps_slot_empty(
+    def test_schedule_no_target_restore_preserves_manual_tasks_and_records_slot(
         self,
     ):
         from src.ui.app import RealEstateApp
@@ -1159,8 +1166,13 @@ class TestUIWiring(unittest.TestCase):
                 self.assertEqual(_table_text(app.crawler_tab.table_list, 1, 1), "99999")
                 self.assertEqual(_table_text(app.crawler_tab.table_list, 1, 2), "VL")
                 self.assertEqual(app.crawler_tab.table_list.currentRow(), 1)
+                # ISSUE-001: 수동 작업은 복원되지만 지속 실패 슬롯은 기록된다.
+                slot = app_settings.get("schedule_config", {}).get("last_run_slot")
+                self.assertTrue(slot)
+                self.assertTrue(slot.endswith("|complex|11"))
                 self.assertEqual(
-                    app_settings.get("schedule_config", {}).get("last_run_slot"), ""
+                    app_settings.get("schedule_last_skip", {}).get("reason"),
+                    "no_target",
                 )
         finally:
             app_settings._settings = original_settings

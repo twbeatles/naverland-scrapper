@@ -1,4 +1,7 @@
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import app_entry
@@ -72,6 +75,13 @@ class TestAppEntry(unittest.TestCase):
             include_geo_marker=True,
             include_detail_fields=False,
         )
+
+    def test_main_rejects_file_data_dir_with_exit_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "not-a-dir"
+            marker.write_text("x", encoding="utf-8")
+            with patch.dict(os.environ, {"NAVERLAND_DATA_DIR": str(marker)}):
+                self.assertEqual(app_entry.main(["--preflight"]), 2)
 
 
 if __name__ == "__main__":

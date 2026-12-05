@@ -18,6 +18,15 @@ class CrawlerTabResultAreaSetupMixin:
 
         def __getattr__(self: Any, name: str) -> Any: ...
 
+    def _open_card_article(self: Any, data) -> None:
+        """SEC-001: 카드 클릭으로 매물 페이지를 연다(빈 URL이면 열지 않음)."""
+        payload = dict(data or {})
+        url = get_article_url(
+            payload.get("단지ID"), payload.get("매물ID"), payload.get("자산유형", "APT")
+        )
+        if url:
+            webbrowser.open(url)
+
     #: 메뉴에 보이는 쉬운 이름 → combo_sort 내부 기준 문자열
     SORT_MENU_LABELS = (
         ("가격 낮은 순", "가격 ↑"),
@@ -255,13 +264,7 @@ class CrawlerTabResultAreaSetupMixin:
         if callable(self.article_open_handler):
             self.card_view.article_clicked.connect(self.article_open_handler)
         else:
-            self.card_view.article_clicked.connect(
-                lambda d: webbrowser.open(
-                    get_article_url(
-                        d.get("단지ID"), d.get("매물ID"), d.get("자산유형", "APT")
-                    )
-                )
-            )
+            self.card_view.article_clicked.connect(self._open_card_article)
         self.view_stack.addWidget(self.card_view)
 
         if self.view_mode == "card":

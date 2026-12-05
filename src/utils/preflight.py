@@ -353,8 +353,27 @@ def run_preflight_checks(
         except OSError as e:
             errors.append(f"디렉토리 생성 실패: {directory} ({e})")
             app_logger.error("디렉토리 생성 실패: %s (%s)", directory, e)
+            continue
+        writable_error = check_directory_writable(directory)
+        if writable_error is not None:
+            errors.append(writable_error)
+            app_logger.error("%s", writable_error)
 
     return len(errors) == 0, errors
+
+
+def check_directory_writable(directory) -> str | None:
+    """ISSUE-002: 디렉토리에 실제 쓰기가 가능한지 probe 파일로 확인한다."""
+    probe = Path(directory) / ".preflight-write-probe.tmp"
+    try:
+        probe.write_text("ok", encoding="utf-8")
+    except OSError as exc:
+        return f"디렉토리에 쓸 수 없습니다: {directory} ({exc})"
+    try:
+        probe.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return None
 
 
 def main() -> int:

@@ -83,7 +83,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     from src.utils.paths import bootstrap_runtime_paths
 
-    bootstrap_runtime_paths()
+    try:
+        bootstrap_runtime_paths()
+    except ValueError as exc:
+        print(f"데이터 경로 오류: {exc}")
+        return 2
     args = _parse_args(argv)
 
     if args.apply_update:

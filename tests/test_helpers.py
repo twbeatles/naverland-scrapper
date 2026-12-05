@@ -64,6 +64,30 @@ class TestURLHelpers(unittest.TestCase):
             self.assertEqual(ChromeParamHelper.get_chrome_executable_path(), "")
             self.assertIsNone(ChromeParamHelper.get_chrome_major_version())
 
+    def test_helpers_import_without_winreg(self):
+        import importlib
+
+        import src.utils.helpers as helpers_mod
+
+        blocked = dict(sys.modules)
+        try:
+            sys.modules["winreg"] = None  # type: ignore[assignment]
+            reloaded = importlib.reload(helpers_mod)
+            self.assertEqual(
+                reloaded.build_complex_url("12345"),
+                "https://fin.land.naver.com/complexes/12345?tab=article",
+            )
+            self.assertIsNone(
+                reloaded.ChromeParamHelper.get_chrome_major_version()
+            )
+            self.assertEqual(
+                list(reloaded.ChromeParamHelper._iter_registry_app_paths()), []
+            )
+        finally:
+            sys.modules.clear()
+            sys.modules.update(blocked)
+            importlib.reload(helpers_mod)
+
 
 if __name__ == "__main__":
     unittest.main()

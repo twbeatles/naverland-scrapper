@@ -1,7 +1,11 @@
 import os
-import winreg
 from datetime import datetime
 from pathlib import Path
+
+try:
+    import winreg
+except ImportError:  # SEC-002: Linux/macOS에는 winreg이 없다.
+    winreg = None  # type: ignore[assignment]
 
 
 def _normalize_asset_type(asset_type: str) -> str:
@@ -202,6 +206,8 @@ class ChromeParamHelper:
 
     @staticmethod
     def _iter_registry_app_paths():
+        if winreg is None:
+            return
         key_path = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe"
         for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
             try:
@@ -274,6 +280,8 @@ class ChromeParamHelper:
     def get_chrome_major_version():
         """레지스트리에서 설치된 Chrome의 메이저 버전을 가져옵니다."""
         if ChromeParamHelper._skip_local_chrome():
+            return None
+        if winreg is None:
             return None
         try:
             # 윈도우 레지스트리 경로

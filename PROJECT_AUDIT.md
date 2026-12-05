@@ -1,293 +1,186 @@
-# Project Audit
+# Project Audit — naverland-scrapper
 
-> 후속 구현: 아래 본문은 수정 전 감사 기록입니다. 사용자의 후속 승인에 따라 확정 이슈와 안정성 보완을 구현했으며, 현재 동작·검증·남은 환경 제약은 [감사 후속 개선 기록](docs/AUDIT_FIXES_2026-10-18.md)에 정리했습니다.
-
-> 감사일: 2026-10-18 (Asia/Seoul). 대상: 현재 `main` 작업 트리. 초점: 실제 매물 수집 → 정규화 → 필터 → 이력/소멸 판정 → 가격 통계 → 내보내기.
-> 코드 수정 없이 이 보고서만 작성했다. 기존 2026-10-04 감사서는 현재 소스·테스트·라이브 관측에 근거한 본 보고서로 대체한다. 과거 감사의 결론을 그대로 계승하지 않았다.
+> 감사 일자: 2026-12-05 / 감사 범위: 기능 구현·런타임 안정성 / 코드 수정 없음(리포트만 작성).
+> 이전 감사 파일(`PROJECT_AUDIT.md`)이 같은 경로에 존재했으나, 이번 one-shot 감사를 위해 새로 작성했다.
+> 이전 감사 후속 조치 기록은 `docs/AUDIT_FIXES_2026-10-18.md`에 있으며, 본 리포트는 그 위에서 현재 코드를 재확인한 결과다.
 
 ## 1. Executive Summary
 
-- **프로젝트 상태:** Playwright 목록 API 중심의 Windows/PySide6 앱이다. 사이트 계약 분리, 상세 정보 대체 조회, SQLite WAL·트랜잭션·고유키, 종료 대기, 불완전 지도 탐색 보호 등이 구현되어 있다. 핵심 단위·통합 테스트 **235개가 통과**했다.
-- **전체 위험도: High Risk — 수집 데이터의 의미적 무결성 보완 필요.** DB 파일 자체가 깨지는 문제보다, 불완전하거나 필터링된 표본을 전체 관측 결과처럼 저장·해석하는 문제가 중요하다.
-- **가장 중요한 문제:**
-  1. 페이지 중간 429/오류 및 잘못된 응답 스키마를 정상 수집/빈 결과로 승격한다. 누락 결과가 캐시·소멸 판정·통계에 전파된다. **High / Confirmed**.
-  2. 가격·면적 필터에서 제외된 실제 존재 매물을 다음 날 `disappeared`로 오판한다. **High / Confirmed**.
-  3. 같은 날 필터를 바꾸거나 수집을 중단하면 기존 전체 가격 스냅샷을 부분 표본으로 덮어쓸 수 있다. **High / Confirmed**.
-  4. 분양권 포함 옵션이 캐시 키에 없어 변경 전 조건의 목록이 재사용된다. **Medium / Confirmed**.
-- **데이터 손상/유실:** 물리적 DB 손상이나 원본 DB 파괴를 확인하지는 않았다. 그러나 소멸 상태 오염과 일별 집계 덮어쓰기는 임시 DB에서 재현했다. 집계 이전 표본이 별도 보존되지 않았다면 정확한 과거 집계 복원은 어려워진다.
-- **우선 수정 영역:** 수집 완료성 계약 → 전체 관측 ID와 표시 필터 분리 → 통계 표본/실행 단위 저장 정책 순서다.
-- **현재 네이버 구조:** `new.land`의 목록·단지 개요·지도 API와 기존 주요 필드는 라이브 브라우저에서 유효했다. `fin.land/articles/{id}`는 이번 세션에서 404가 아니라 `map?layer=...`의 실제 매물 상세 화면으로 연결됐다. 과거 조사 문서의 일괄적인 HTML 장애 가정은 현재 정상 경로를 대표하지 않는다. 구조 변경의 정확한 적용 시점·전체 사용자 적용 여부는 확인하지 못했다.
+* 프로젝트 전체 상태: 핵심 수집→판정→저장 경로에 이미 다층 보호(완전/부분 수집 구분, 관측 갱신-소멸 분리, 스냅샷 단일 트랜잭션, 백업/복원 롤백, 원자적 파일 쓰기)가 들어 있어 **안정화 단계**에 있다. 이전 감사 지적(부분 수집의 소멸 오판, 캐시 오염, 중단 실행의 통계 교체 등)은 코드와 회귀 테스트로 수정된 것을 확인했다.
+* 전체 위험도: **중간(Medium)**. 데이터 손상 경로로 이어지는 확정적 결함은 발견하지 못했다. 남은 것은 예약 실패 재시도 정책, 환경 변수 경로 검증, 특정 플랫폼 설치 핀 같은 **복구 가능하거나 조건부인 문제**다.
+* 가장 중요한 문제 3개:
+  1. [ISSUE-001](#issue-001-예약-실패-슬롯-미기록으로-catch-up-윈도우-내-반복-재시도) — 예약 시작 실패 시 슬롯이 기록되지 않아 10분 catch-up 윈도우 동안 매 틱 재시도한다(Medium/Likely).
+  2. [ISSUE-002](#issue-002-naverland_data_dir-미검증으로-잘못된-데이터-위치에-쓰기) — 환경 변수 값을 검증·정규화하지 않아 엉뚱한 위치에 DB/설정이 생길 수 있다(Medium/Likely).
+  3. [ISSUE-003](#issue-003-cryptography-핀-5002가-현재-검증-환경windows-arm64에-설치-불가) — 요구 하한이 이 머신에 설치되지 않아 `requirements.txt` 그대로 설치가 막힌다(Medium/Likely).
+* 데이터 손상/유실 가능성 여부: **현재 코드 경로상 직접적인 손상 가능성은 낮다.** 스냅샷 delete+insert 단일 트랜잭션, 복원 전 integrity_check·사전 백업·원자 교체, 내보내기 원자 교체, 설정/캐시 원자 쓰기+손상 복구를 각각 확인했다. 잔존 리스크는 잘못된 데이터 위치(ISSUE-002)나 설치 불가(ISSUE-003) 같은 **운영 측면**에 있다.
+* 가장 먼저 수정해야 할 영역: **예약 실행 정책**(`src/ui/app_parts/stats_schedule_parts/schedule_run.py`) — 실패 슬롯 기록/백오프를 먼저 정리하고, 다음으로 **경로 부트스트랩 검증**(`src/utils/paths.py`), 그 다음 **의존성 핀**(설치 가능성) 순이다.
 
 ## 2. Project Understanding
 
-### 목적과 개발 규칙
-
-`README.md`는 APT/VL 매물 수집, 신규/가격 변동/소멸 감시, 예약 수집, 일별 통계, Excel/CSV/JSON 내보내기를 설명한다. `DESKTOP_UI_DESIGN_RULES.md`는 PySide6 단일 바인딩과 일관된 상태 표시를 요구한다.
-
-저장소 루트에는 `CLAUDE.md`와 `AGENTS.md` 파일이 없었다. 대화로 제공된 AGENTS 지시(CodeGraph 우선, 별도 요청 없으면 main)를 적용했다. `.codegraph/`가 있어 CodeGraph MCP를 먼저 사용했다. 브랜치를 생성하지 않았다.
-
-확인한 주요 설정은 `requirements.txt`, `pytest.ini`, `pyrightconfig.json`, `naverland-scrapper.spec`, `.github/workflows/ci.yml`, README의 실행·빌드 안내다. 런타임은 Python, PySide6/Fluent Widgets, Playwright/Chromium, Selenium/undetected-chromedriver, BeautifulSoup, SQLite, openpyxl, matplotlib 등에 의존한다. 의존성을 설치하거나 갱신하지 않았다.
-
-### 주요 entrypoint와 모듈
-
-| 영역 | 주요 경로 | 역할 |
-|---|---|---|
-| 실행 | `app_entry.py::main` → `src/main.py::main` | 경로 초기화, preflight/live-smoke 또는 GUI 실행 |
-| UI 시작 | `crawler_tab_parts/crawl_control_parts/start_stop.py` | 대상·필터·설정 구성, 수집 락, 캐시/워커 생성 |
-| 워커 | `src/core/crawler.py::CrawlerThread` | QThread 시그널, 엔진 실행, 배치 결과/이력 처리 |
-| 목록 수집 | `engines/playwright_parts/complex_mode_parts/*` | URL 진입, 네트워크 응답 캡처, 인증 헤더 기억, 직접 API 페이지 수집 |
-| 지도 수집 | `engines/playwright_parts/geo_mode_parts/*` | 좌표 그리드, cortarNo 조회, 마커 발견, 발견 단지 수집 |
-| 정규화 | `services/response_capture.py`, `item_parser.py`, `helpers.py` | API/DOM 필드 매핑, 억·만원 변환, 면적·평당가 계산 |
-| 상세 보강 | `services/detail_fetcher_parts/*` | fin/m 상세 HTML, hydration, 네트워크 JSON, front-api 보강 |
-| 데이터 처리 | `crawler_parts/history_alerts.py`, `services/price_snapshots.py` | 신규/가격 변화, 알림 중복 억제, 이력, 소멸, 집계 |
-| 저장 | `database.py` 및 `database_parts/*` | 단지·그룹·이력·스냅샷·즐겨찾기, 마이그레이션·백업/복원 |
-| 자동화/종료 | `app_parts/stats_schedule_parts/schedule_run.py`, `lifecycle_parts/shutdown.py` | 예약 슬롯, 실행 중복 방지, 종료 대기·캐시 flush |
-| 출력 | `src/core/export.py` | 선택 열 내보내기, CSV BOM, 수식 주입 방어, 임시 파일 후 교체 |
-
-### 핵심 실행 흐름
-
-**단지 수집:**
-
-`URL/ID·거래유형·가격/면적 조건 → UI 대상 검증/락 → CrawlerThread → PlaywrightCrawlerEngine._run_complex_mode → _crawl_target_with_cache → _collect_target_raw_items → 브라우저 응답 캡처/Article API 페이지 수집 → normalize_article_payload → _process_raw_items_with_filtered_details → 필터/상세 보강 → _enrich_item_with_history_and_alerts → SQLite article_history·알림 + UI 결과 → 소멸 판정 → 완료 UI → build_price_snapshot_rows → price_snapshots → Excel/CSV/JSON`
-
-**지도 수집:**
-
-`좌표·줌·범위·APT/VL → _run_geo → _scan_geo_asset_type → /api/cortars → /single-markers/2.0 + DOM 마커 → 발견 단지 중복 제거 → 동일 목록/정규화 경로 → geo incomplete 보호 → 이력·소멸·결과`
-
-**예약:**
-
-`로컬 시각/예약 슬롯 → 실행 중 워커·CrawlLock 확인 → 그룹 또는 지도 프로필 적용 → 기존 수집 진입점 → 시작 성공 시 last_run_slot 저장`
-
-### 데이터 모델과 보호 장치
-
-- 개발 실행 기본 DB는 **`data/complexes.db`**다. frozen 실행은 사용자 앱 데이터 디렉터리를 사용하며, `NAVERLAND_DATA_DIR`는 bootstrap에서 기준 디렉터리를 바꾸고 그 아래 `data/`, `logs/`를 만든다.
-- 단지는 `(asset_type, complex_id)`, 매물 이력은 `(asset_type, article_id, complex_id)`로 구분한다. APT/VL 동일 ID 충돌 방어가 있다.
-- 이력의 가격 수치는 만원 단위이고, 기존 전세금·갭 금액은 원 단위다. 월세 집계는 `deposit`와 `rent`를 분리한다.
-- `article_history`는 매물별 최신 상태와 이전 가격 기준을 갱신하는 테이블이다. 모든 관측 시점의 원본을 누적 보관하는 이벤트 테이블은 아니다.
-- `price_snapshots`는 날짜·자산·단지·거래유형·평형·가격지표별 집계다. 동일 키는 upsert로 교체된다.
-- SQLite 연결 풀은 WAL, busy_timeout, foreign_keys를 활성화한다. 이력 bulk에는 write lock, commit/rollback, lock 오류 재시도가 있다. 복원은 사전 백업·연결 종료·검증·롤백을 갖춘다.
-- `CrawlCache`는 기본 30분 TTL의 로컬 JSON 캐시이며 모드/자산/좌표/마커를 분리한다. 설정 JSON과 export에는 원자적 파일 쓰기 경로가 있다.
+* 프로젝트 목적: 네이버 부동산(신규 `fin.land` + 구 `new.land`) 매물을 수집해 로컬 SQLite에 가격 이력을 쌓고, 변동 추적·예약 수집·Excel/CSV 내보내기를 제공하는 Windows 데스크톱 도구(PySide6 Fluent UI). 외부 서버 전송 없음(완전 로컬).
+* 주요 entrypoint
+  * `app_entry.py::main` — `bootstrap_runtime_paths()` → `--preflight` / `--live-smoke` / GUI(`src/main.py::gui_main`) 분기. `--apply-update`는 업데이트 헬퍼 진입점.
+  * GUI 루트: `src/ui/app.py`(믹스인 분해: `app_parts/` — lifecycle, db_maintenance, settings_preset, stats_schedule 등).
+  * 수집 탭: `src/ui/widgets/crawler_tab.py`(CrawlerTab) + `geo_crawler_tab.py`(GeoCrawlerTab 상속).
+* 핵심 모듈
+  * 수집 엔진: `src/core/crawler.py`(CrawlerThread=QThread) + `crawler_parts/`(state_runtime, history_alerts, selenium_flow, dom_scroll_parse) + `engines/playwright_parts/`(complex_mode: article_api/fin_api/response_capture/detail_enrichment, geo_mode, runtime) + `engines/selenium_engine.py`(보조).
+  * 계약/완전성: `src/core/services/collection_result.py`(`CollectionResult`, `result_is_complete`, `snapshot_block_reason`), `response_capture.py`, `article_api.py`.
+  * DB: `src/core/database.py`(ComplexDatabase, 믹스인 재바인딩) + `database_parts/`(pool, schema, crawl_snapshot_parts, backup_restore_ops, coercion/recovery).
+  * 설정/경로/캐시: `src/core/managers_parts/settings_manager.py`, `src/utils/paths.py`, `src/core/cache.py`, `src/utils/json_store.py`.
+  * 내보내기: `src/core/export.py`(DataExporter, 원자 교체+스프레드시트 살균).
+  * 예약: `src/ui/app_parts/stats_schedule_parts/schedule_run.py` + `schedule_config.py`.
+  * 업데이트: `src/utils/update_manifest.py`(Ed25519 검증) + `update_installer.py`(원자 교체+preflight+롤백).
+* 데이터 저장 방식: `data/complexes.db`(SQLite, WAL, busy_timeout 30s, 5커넥션 풀) + `settings.json`/`crawl_cache.json` 등 JSON. 날짜 기준은 DB `CURRENT_DATE`와 일치하는 **UTC**(KST 00:00–08:59는 전날). 예약 시각은 PC 로컬 wall clock.
+* 외부 의존성: Playwright(Chromium)+Selenium(보조)·PySide6-Fluent-Widgets·openpyxl·matplotlib·cryptography 등. 네트워크 상대는 네이버 부동산 API/페이지뿐, 키·인증 없음.
+* 핵심 실행 흐름
+  * 단지 수집: `CrawlerTab.start_crawling → CrawlLock.try_acquire → CrawlerThread → Playwright article API(fast-path)/fin API/상세 보강 → _process_raw_items(관측 갱신→필터→이력 풍부화) → _finalize_disappeared_articles → 스냅샷 단일 트랜잭션 → Result/오류 처리`.
+  * 예약 수집: `schedule_timer → _check_schedule(시간·catch-up·slot) → _run_scheduled(락 확인→작업 적재→start_crawling→_mark_schedule_run_started)`.
+  * DB 복원: `DB 백업 메뉴 → _shutdown_active_crawlers → pool.close_all(force_after_timeout=False) → integrity_check → 사전 백업 → os.replace 원자 교체 → 재검증/롤백`.
+  * 내보내기: `io_actions → DataExporter.export_* → _atomic_target(tmp 기록→os.replace) → 성공/실패 결과`.
+  * 업데이트: `매니페스트 서명 검증 → 크기·SHA256 스트리밍 검증 → 헬퍼 복사 → --apply-update(원자 교체→preflight→실패 시 롤백)`.
 
 ## 3. Audit Coverage & Limitations
 
-### 구조 분석 및 반증 범위
-
-CodeGraph MCP `codegraph_explore`를 실제 사용했다. 다음 호출 관계와 verbatim source를 우선 확인했고, 잘린 함수의 나머지·설정·문서는 직접 열람으로 보완했다.
-
-- entrypoint, `CrawlerThread`/엔진 facade와 mixin 재바인딩 구조.
-- `_fetch_article_api_fast_path → _paginate_article_api_request_context → _normalize_article_api_payload → normalize_article_payload`.
-- `_crawl_target_with_cache → _process_raw_items_with_filtered_details → _enrich_item_with_history_and_alerts → _flush_history_updates → upsert_article_history_bulk`.
-- `_run_complex_mode/_run_geo → _finalize_disappeared_articles → mark_disappeared_articles_for_targets`.
-- `_on_crawl_finished → _save_price_snapshots → build_price_snapshot_rows → add_price_snapshots_bulk`.
-- 상세 orchestrator/artifact/front-api/field merge, 캐시, DB pool/스키마/백업·복원, 예약·종료·수집 락.
-
-CodeGraph는 일부 큰 파일을 잘라 반환했으며, Qt 시그널·동적 mixin 재바인딩은 정적 caller 목록만으로 완전히 증명되지 않는다. 관련 facade·상위 caller·테스트를 함께 확인했다. 원시 mixin의 전역 이름 누락은 실제 facade 재바인딩으로 공급되므로 production 버그로 분류하지 않았다.
-
-### 실행한 테스트
-
-**실제 결과: 157 passed + 78 passed = 235 passed.** 전체 테스트 스위트, GUI E2E 또는 실제 앱의 대량 스크래핑을 통과했다는 의미는 아니다.
-
-1차는 `python -m pytest -q -p no:cacheprovider`에 아래 파일을 지정했다.
-
-```text
-test_helpers.py, test_item_parser.py, test_response_capture_normalize.py,
-test_site_contract.py, test_article_api.py, test_detail_fetcher.py,
-test_database_module.py, test_database_engine_extensions.py, test_analysis.py,
-test_export_module.py, test_managers_cache.py,
-test_playwright_engine_stabilization.py, test_geo_markers_cortar.py
-결과: 157 passed in 21.88s
-```
-
-2차는 임시 기준 디렉터리를 `configure_paths`/bootstrap으로 주입한 Python에서 `pytest.main(['-q', '-p', 'no:cacheprovider', ...])`을 호출했다.
-
-```text
-test_parser_module.py, test_keyword_search.py, test_map_geometry.py,
-test_gap_analysis.py, test_retry_handler.py, test_crawl_lock.py,
-test_browser_pool_guard.py, test_runtime_playwright.py, test_paths_runtime.py,
-test_live_smoke.py, test_update_manifest.py, test_update_installer.py
-결과: 78 passed in 23.96s
-```
-
-1차의 DB·설정·캐시 테스트는 테스트 자체의 임시 파일/patch를 사용했다. 별도 재현은 임시 디렉터리의 synthetic DB와 가짜 API 응답만 사용했다. 디스크에 테스트 코드 파일을 추가하지 않았다. 초기 수동 재현 시 PowerShell stdin 인코딩과 원시 mixin 전역 주입 문제를 수정해 재실행했으며, 아래 이슈의 근거는 수정 후 성공한 재현 결과다.
-
-### 실제 저장 데이터 확인
-
-`data/complexes.db`를 SQLite `mode=ro&immutable=1`, `query_only=ON`으로 열어 스키마·개수·quick_check만 읽었다. 기존 DB에 앱 초기화·마이그레이션·쓰기 쿼리를 실행하지 않았다.
-
-- `PRAGMA quick_check`: **ok**.
-- `complexes`, `crawl_history`, `price_snapshots`, `article_history`, `groups`, `group_complexes`, `alert_settings`, `article_alert_log`: **각 0건**.
-- `article_favorites`: **1건**. 내용은 보고서에 노출하지 않았다. 즐겨찾기가 이력 없이 존재할 수 있으므로 이것만으로 손상이라고 판단하지 않았다.
-- 따라서 실제 누적 매물의 결측률·중복률·가격 이상치·장기간 수집 완전성은 계산할 표본이 없다. 데이터가 비어 있다는 사실은 수집 기능 실패의 증거가 아니다.
-- 실행 전후 기존 `data/` 파일의 크기·수정시각은 동일했다.
-
-### 네이버 라이브 구조 확인
-
-2026-10-18 브라우저 세션에서 읽기 전용으로 관측했다. 웹 조회 도구는 접근 오류/timeout이 났고, Playwright 브라우저에서는 실제 페이지를 확인했다. 대량 수집, 로그인, 차단 우회, 사용자 계정 변경은 수행하지 않았다. URL은 아래의 실제 확인 대상이며 세션별 인증값은 기록하지 않았다.
-
-| 확인 대상 | 실제 관측 | 앱과 비교 |
-|---|---|---|
-| [남산타운 단지 3833](https://new.land.naver.com/complexes/3833) | 정상 목록, `.item/.item_inner/.price` 각 20개 | 기존 DOM 대체 경로의 주요 selector가 유지됨. selector 전체의 완전성 보장은 아님 |
-| 브라우저 `/api/articles/complex/3833` | HTTP 200, `articleList` 20건, `isMoreData=true` | 기존 페이지네이션 계약 유효. 단일 페이지가 전체가 아님을 실제로 확인 |
-| 목록 필드 | `articleNo`, `tradeTypeCode`, `dealOrWarrantPrc`, `area1/area2`, `realtorName`, `sameAddrCnt`, `detailAddress`, `isDirectTrade` 존재 | 현재 정규화 키와 일치 |
-| 실제 수치 표본 | 매매 `19억 5,000`, `area1=139`, `area2=114`, APT | 목록 면적은 정수 근사. 상세에는 공급 139.94㎡·전용 114.88㎡ 표시. 목록의 139㎡를 상세 정밀 면적으로 오해하면 안 됨 |
-| `/api/complexes/overview/3833` | 브라우저 요청 200, 단지명/좌표/평형 등 반환 | 개요 조회 엔드포인트 유효 |
-| `/api/cortars`, `/api/complexes/single-markers/2.0` | 브라우저 요청 200; `cortarNo` 포함 마커 요청, 표본 응답 16개 | 현재 site_contract의 cortarNo 경로와 부합. bbox-only 비교 실험은 이번에 하지 않음 |
-| [관측 목록의 실제 매물 상세](https://fin.land.naver.com/articles/2656054034) | `map?layer=...`로 연결되며 해당 매물번호와 가격·면적·설명이 실제 표시됨 | map 리다이렉트 자체는 오류가 아님. 8월 문서의 404 관측과 다름 |
-| 상세 hydration | `script#__NEXT_DATA__` 0개, `self.__next_f.push` 포함 script 존재 | RSC 계열 상태 사용 관측. 기존 hydration helper의 명시적 읽기 대상에는 `__next_f`가 없음. HTML/DOM/네트워크 대체 경로가 있어 전체 상세 실패로 단정하지 않음 |
-| 상세 후속 리소스 | `front-api/v1/article/maintenanceFee` 등 여러 front-api 경로 | front-api 계열 자체는 계속 사용됨. agent/basicInfo의 모든 필드·세션 조건은 미검증 |
-| 브라우저 외 직접 GET | search·overview에서 HTTP 429 `TOO_MANY_REQUESTS` | 엔드포인트 삭제 증거가 아님. 인증/세션/요청 맥락에 따른 차이로 해석해야 함 |
-
-기존 조사 문서 `docs/NAVER_LAND_SURVEY_2026-08-04.md`, `...08-12.md`와 비교했다. 목록 API의 대대적인 필드 교체는 표본에서 발견하지 못했다. 상세의 map layer 및 RSC 상태는 현재 관측 차이이며, 배포 변경 시점을 확정한 것은 아니다. 라이브 VL·PRE·월세 전체 페이지, 검색 UI, 모바일 상세, 모든 지역·계정·A/B 환경까지 확인하지는 않았다.
-
-### 환경상의 제한
-
-- `.venv-ci`는 삭제된 Python 3.14 실행 파일을 가리켜 시작하지 못했다. `.venv`의 Python에는 pytest가 없었다.
-- 사용 가능한 시스템 Python 3.15에서 순수 로직·DB·엔진 stub 테스트를 실행했다. `PYTHONNOUSERSITE=1`에서도 `PySide6.QtCore` import가 DLL 오류를 냈으므로 **GUI 전체 실행과 Qt 시그널 E2E는 미검증**이다. 이를 저장소 자체의 확정 결함으로 분류하지 않았다.
-- Windows 외 Linux/macOS, 배포 EXE, 강제 전원 차단, 실제 동시 다중 프로세스, 대규모 DB 마이그레이션·복원은 직접 재현하지 않았다.
-- build, Pyright, 전체 CI, 앱의 `--live-smoke` CLI는 실행하지 않았다. `test_live_smoke.py`의 통과와 실제 CLI 성공을 구분한다.
+* 실제 확인한 주요 모듈: `app_entry.py`, `crawler.py`+`crawler_parts`(state_runtime/history_alerts/selenium_flow), `playwright_parts`(article_api/fin_api/response_capture/runtime), `services/collection_result.py`, `database.py`+`database_parts`(pool/backup_restore/price_snapshot_write/query/coercion), `cache.py`, `export.py`, `paths.py`, `json_store.py`, `settings_manager.py`, `retry_handler.py`, `update_manifest.py`+`update_installer.py`, `crawl_lock.py`, `schedule_run.py`+`schedule_config.py`, `lifecycle_parts/shutdown.py`, `db_maintenance.py`, `crawl_control_parts`(start_stop/tasks/dialogs), `parser_parts/url_extract.py`, `requirements.txt`/CI/`conftest.py`.
+* CodeGraph로 분석한 호출 관계(인덱스가 v1.6.4로 낡았다는 경고를 받았고, `schedule_timer` 등 일부 심볼은 미인덱스였다):
+  1. `app_entry main entrypoint gui_main crawl flow crawler database export`
+  2. `CrawlerThread start stop shutdown_crawl crawl_lock schedule_timer reservation scheduler retry timeout`
+  3. `database backup restore transaction commit rollback backup_database ComplexDatabase paths NAVERLAND_DATA_DIR`
+  4. `export Excel CSV openpyxl DataExporter path traversal injection settings json_store`
+  5. `price snapshot disappearance partial collection ... scheduler reservation catch-up`
+  6. `RetryHandler timeout retry 429 rate limit ... update_installer apply_update subprocess shell`
+  7. `complex_id validation URL parsing article_id input validation add_task normalize XSS CSV formula sanitize`
+  8. `CATCHUP_WINDOW`(보완 검색) — `SCHEDULE_CATCHUP_WINDOW_MINUTES = 10` 확인.
+* 실행한 테스트(모두 이 세션에서 직접 실행, 격리 `conftest.py` 적용):
+  * `pytest tests/test_crawl_lock.py tests/test_retry_handler.py tests/test_export_module.py tests/test_managers_cache.py` → **32 passed**(1.19s).
+  * `pytest tests/test_collection_integrity.py tests/test_database_engine_extensions.py tests/test_audit_fixes.py` → **58 passed, 25 subtests passed**(7.44s).
+  * `NAVERLAND_DATA_DIR=$env:TEMP\naverland-audit-probe app_entry.py --preflight` → **exit 0**(pure Python fallback, rust_ports 0/4).
+  * `cryptography.__version__` → **46.0.3**(요구 `>=50.0.2` 미달, ISSUE-003 근거).
+* 확인하지 못한 환경/외부 서비스: 실제 네이버 사이트 대상 수집·대량 크롤링·차단(429) 실측, `--live-smoke`, 패키징 EXE(PyInstaller) 동작, Windows x64/Linux/macOS 실기, 장시간 예약 대기·절전/재부팅 복구, 동시성 장시간 부하.
+* CodeGraph·분석상의 한계: 인덱스 구버전 경고로 일부 관계가 누락될 수 있어 핵심 경로는 `read_file`·`search`로 재확인했다. `mcp__rea` 등 바이너리 분석 도구는 소스 감사에 사용하지 않았다.
 
 ## 4. High-Risk Issues
 
-### [ISSUE-001] 불완전 페이지·오류 응답을 정상 수집으로 처리해 캐시와 후속 데이터 판단에 전파
+> 본 절에는 코드 근거가 강하거나 직접 확인한 항목만 둔다. 반증된 가설(재시도 경로 취소 불가 의심→`cancel_checker=self._should_stop` 전달 확인으로 기각, 백업 중 크롤 쓰기→SQLite 온라인 백업 일관성으로 기각, SQL 인자화→`database_parts`에 f-string SQL 없음으로 기각, 로그 전화번호 유출→해당 패턴 없음으로 기각)은 제외한다.
 
-- **위치:** `src/core/engines/playwright_parts/complex_mode_parts/article_api.py:114,160,205,360`; 같은 디렉터리 `response_capture.py::_collect_target_raw_items`, `cache_flow.py:93-175`, `loop.py:55-70`.
-- **우선순위:** High
-- **신뢰도:** Confirmed
-- **문제:** 2페이지 이후 HTTP 오류/429, JSON 오류, 잘못된 payload가 발생해도 이미 모은 일부 목록을 `_article_api_fast_path_success`로 반환한다. 반환에는 `parse_success=True`, `capture_failed=False`, 빈 `failure_reason`만 남는다. 50페이지 상한 초과도 통계 카운터만 올린다. 한편 목록 키가 없는 dict도 `payload.get('articleList') or ... or []`로 유효한 빈 배열처럼 받아들인다. 브라우저 캡처 콜백에는 HTTP status/오류 코드 확인 없이 동일한 빈 배열 승격이 있다.
-- **발생 조건:** 실제 20건 이상 목록의 후속 페이지에서 일시적 429/5xx/비정상 JSON이 발생하거나, 브라우저 목록 응답이 오류 JSON을 반환할 때. 라이브에서 `isMoreData=true`와 직접 요청 429를 각각 관측했지만 실제 사용자 수집의 중간 429 발생 빈도는 측정하지 않았다.
-- **영향:** 누락 목록이 정상 캐시로 남고 정상 완료 이력·가격 집계에 사용된다. 미관측 매물은 소멸로 잘못 처리될 수 있다. 오류가 빈 결과로 승격되면 negative cache까지 만들어 다음 시도도 빈 결과가 된다.
-- **근거:** 가짜 응답 1페이지 정상 1건/`isMoreData=True`, 2페이지 429를 실제 paginator에 넣은 결과 `rows=1`, `parse_success=true`, `capture_failed=false`, `failure_reason=''`, `api_fast_path=true`. `{'success':False,'code':'SERVER_ERROR'}`를 실제 normalizer에 전달해 `valid_payload=True`도 확인했다. `test_article_api_fast_path_keeps_page_one_when_page_two_fails`는 일부 데이터 보존만 검증하며 후속 완료성 표시는 검증하지 않는다.
-- **반증 확인:** 첫 페이지 fast-path의 HTTP 오류는 fallback한다. 예외가 전파되는 경로도 별도 처리가 있다. 그러나 중간 status 오류의 `break`는 예외가 아니며 성공 객체로 귀결된다. 일반 wrapper 재시도는 성공 반환값을 복구하지 않는다. positive cache는 raw_items 존재만으로 저장한다. 상위 loop는 `capture_failed/block_like_redirect`만 검사한다. geo incomplete 보호는 지도 탐색 실패 플래그에 의존해 목록 중간 누락을 자동 차단하지 못한다. DB constraint는 표본 완전성을 보장하지 않는다.
-- **호출/영향 범위:** CodeGraph 기준 fast path 및 브라우저 페이지 보충 → cache flow → complex/geo loop → article_history/소멸 처리 → 완료 handler/price_snapshots/export. UI 진단용 실패 카운터가 있어도 저장·성공 판정은 멈추지 않는다.
-- **권장 수정 방향:** `complete/partial/failed`와 마지막 성공 페이지·오류·상한 도달을 수집 결과 계약에 포함한다. partial 데이터는 표시·내보내기를 허용하되 완료 캐시, 전체 통계 교체, 소멸 판정을 금지한다. HTTP/status/application code와 목록 키·원소 타입을 함께 검증한다. 명시적 빈 목록과 미지원 스키마를 구별한다.
-- **필요한 회귀 테스트:** 페이지 2의 429/500/invalid JSON, 목록 키 누락, 페이지 50 이후 moreData에 대해 partial/failed가 끝까지 전달되고 기존 이력 상태·전체 집계가 유지되는지 검증한다. 정상 `articleList=[]`만 confirmed empty로 인정해야 한다.
+### ISSUE-001 예약 실패 슬롯 미기록으로 catch-up 윈도우 내 반복 재시도
 
-### [ISSUE-002] 수집 필터에서 제외한 정상 매물을 소멸로 오판
+* **위치:** `src/ui/app_parts/stats_schedule_parts/schedule_run.py` :: `_check_schedule`, `_run_scheduled` / `src/ui/app_parts/stats_schedule_parts/schedule_config.py` :: `_remember_schedule_skip` / `src/ui/app_parts/stats_schedule.py:44`(`SCHEDULE_CATCHUP_WINDOW_MINUTES = 10`)
+* **우선순위:** Medium / **신뢰도:** Likely
+* **문제:** `_run_scheduled`의 실패 경로(busy·주택 종류 미선택·묶음 없음·대기 작업 없음·`start_crawling` 실패)는 `_remember_schedule_skip`(상태바 문구+중복 알림 억제)만 호출하고 `last_run_slot`을 기록하지 않는다. 슬롯 기록은 `_mark_schedule_run_started`(성공 시에만 호출)가 담당하므로, catch-up 윈도우(10분) 안의 다음 타이머 틱마다 같은 슬롯을 다시 시도한다.
+* **발생 조건:** 예약 시각+10분 안에 (a) 다른 수집이 실행 중이거나 (b) 묶음이 비었거나 (c) 시작 검증이 실패하는 상태가 지속될 때.
+* **영향:** 중복 동시 실행 자체는 `CrawlLock`이 막지만, 틱마다 묶음 재적재·시작 시도를 반복해 로그/상태 메시지가 쌓이고, `start_crawling` 실패 경로의 `QMessageBox`(빈 목록·거래 종류 없음 등)가 무인 예약 시간에 팝업될 수 있다.
+* **근거:** `_check_schedule` 99–105행은 `last_run_slot` 일치 시에만 중단하고, `_run_scheduled` 124–130·139–145·169–174·201–208·213행의 모든 실패 `return False`가 슬롯을 기록하지 않음을 전수 확인했다. 성공 경로(161–164·209–212행)만 `_mark_schedule_run_started`를 호출한다.
+* **반증 확인:** `CrawlLock.try_acquire`+`is_held` 이중 검사로 동시 실행은 불가하고, `_remember_schedule_skip`이 동일 `(slot, reason)` 알림 반복은 억제한다. 그러나 재시도 자체는 막지 못한다.
+* **호출/영향 범위:** CodeGraph `schedule_run` 호출 관계 + `CrawlerTabStartStopMixin.start_crawling` → `_normalize_task_table` → `QMessageBox` 경로. 영향 모듈: 예약 수집 전체, 수집 탭 작업 목록(실패 시 `_restore_crawler_tasks`로 복원되므로 목록 자체는 안전).
+* **권장 수정 방향:** 실패 슬롯도 원인별로 기록하되 재시도 정책 분리 — `busy`(일시적)는 슬롯 미기록+지수 백오프, `missing_group`/`no_target`/검증 실패(지속적)는 슬롯 기록 후 다음 날로 넘긴다. 무인 경로에서는 `QMessageBox` 대신 상태 로그만 남긴다.
+* **필요한 회귀 테스트:** (Integration) 빈 묶음 예약 슬롯에서 `_check_schedule` 2회 연속 호출 → `start_crawling` 호출 1회·DB 읽기 외 쓰기 없음·대화상자 없음. (Unit) `busy` 시 슬롯 미기록, `no_target` 시 슬롯 기록을 각각 단언.
 
-- **위치:** `src/core/engines/playwright_parts/complex_mode_parts/detail_enrichment.py:26-35,69-78`; `src/core/crawler_parts/history_alerts.py:107-149,398-452`; `src/core/database_parts/article_parts/disappeared_ops.py:63-126`.
-- **우선순위:** High
-- **신뢰도:** Confirmed
-- **문제:** 전체 API 목록을 받은 뒤 가격·면적 필터를 먼저 적용해, 제외된 매물은 `last_seen`을 갱신하지 않는다. 완료 시에는 해당 자산/단지/거래유형 전체에서 `last_seen < CURRENT_DATE`인 active 매물을 disappeared로 바꾼다. 필터 밖의 존재 매물과 실제 미관측 매물을 구분하지 못한다.
-- **발생 조건:** 이전 날짜에 넓은 조건으로 저장한 매물이 있고, 다음 DB 날짜에 더 좁은 수집 필터로 같은 단지·거래유형을 정상 수집할 때. 단순 결과 화면 검색 필터가 아니라 수집 가격·면적 필터가 해당한다.
-- **영향:** 소멸 대시보드·모니터링 상태가 틀린다. 나중에 필터를 풀어 관측하면 다시 active로 돌아올 수 있지만 그 사이 판단은 잘못된다.
-- **근거:** 임시 DB에 어제 관측한 9억/15억 매물 두 건을 생성하고, 두 매물이 모두 포함된 입력을 `최대 10억` 필터로 처리했다. 실제 `_process_raw_items → _enrich_item_with_history_and_alerts → upsert → _finalize_disappeared_articles → DB` 호출 결과는 `[('1','active'), ('2','disappeared')]`였다. Playwright 상세 처리의 선행 필터도 같은 이력 함수를 건너뛴다.
-- **반증 확인:** 타깃 자산/단지/거래유형 scope, stop 체크, 성공 타깃만 처리, geo incomplete 보호는 존재한다. 그러나 정상 완료한 좁은 필터 실행은 모두 통과한다. DB에는 필터 범위·이번 실행에서 실제 관측한 전체 ID가 전달되지 않는다. 동일 날짜 재수집에서 문제가 안 보이는 것은 날짜 조건 때문이며 다음 날 경로를 막지는 않는다.
-- **호출/영향 범위:** CodeGraph의 cache/detail flow 및 Selenium raw 처리 → history enrichment → 성공 타깃 소멸 처리 → article_history → 소멸 조회/대시보드. API는 가격·면적을 넓게 요청하고 로컬에서 필터링하므로 원래 응답에 존재 증거가 있다.
-- **권장 수정 방향:** 전체 관측 ID의 존재 갱신을 표시/알림 필터보다 먼저 수행한다. 소멸은 완전 수집 run의 observed ID 집합을 기준으로 계산한다. 당장 이 분리가 어렵다면 필터 실행의 소멸 판정을 비활성화한다.
-- **필요한 회귀 테스트:** 어제 9억/15억 active → 오늘 API에 둘 다 존재 → 최대 10억 필터 → UI 1건이지만 DB 두 건 모두 active. 가격·면적·월세 보증금/월세 필터 조합, 캐시 hit, APT/VL별로 반복한다.
+### ISSUE-002 NAVERLAND_DATA_DIR 미검증으로 잘못된 데이터 위치에 쓰기
 
-### [ISSUE-003] 필터·중단 결과가 동일 날짜 전체 가격 스냅샷을 덮어씀
+* **위치:** `src/utils/paths.py` :: `apply_runtime_path_overrides_from_env`, `configure_paths` / 진입점 `app_entry.py::main` → `bootstrap_runtime_paths`
+* **우선순위:** Medium / **신뢰도:** Likely
+* **문제:** 환경 변수 값을 그대로 `Path(raw)`로 받아 정규화(`resolve`)·존재/디렉터리 여부·쓰기 가능 검사를 하지 않는다. 상대경로면 프로세스 CWD에 따라 DB/설정/캐시 위치가 달라지고, 파일 경로·존재하지 않는 루트면 `ensure_directories`가 로그만 남기고 계속 진행해 이후 DB 풀 생성·JSON 쓰기에서 실패한다.
+* **발생 조건:** `NAVERLAND_DATA_DIR`에 오타·상대경로·파일 경로·권한 없는 경로를 지정하고 실행할 때. 현실적이다(README가 이 변수를 공식 안내하므로).
+* **영향:** 데이터 분산(어느 DB가 진짜인지 모름)·수집 이력·예약 설정이 엉뚱한 곳에 저장. `ensure_directories` 실패는 치명 로그 후에도 부팅을 계속하므로 늦은 실패가 된다.
+* **근거:** `paths.py` 122–134행을 전수 확인 — `raw.strip()` 비어있음 검사만 있고 검증 없음. `ensure_directories` 232–239행은 예외를 잡아 로그만 남긴다.
+* **반증 확인:** 기본값(미설정 시 프로젝트 루트·Frozen 런타임별 고정 경로)은 절대경로라 안전하고, `configure_paths`는 테스트 격리에 정상 사용된다. 문제는 외부 입력(환경 변수) 경로만이다.
+* **호출/영향 범위:** `bootstrap_runtime_paths` → `get_data_dir/get_db_path/get_settings_path/...` → `ConnectionPool(DB_PATH)`, `SettingsManager`, `CrawlCache` 전역. 영향 모듈: 저장 전부.
+* **권장 수정 방향:** `configure_paths`에서 `Path(raw).expanduser().resolve()` 후 `is_dir`(없으면 생성 시도, 실패 시 부팅 중단+명확한 메시지). preflight에 경로 검증 항목 추가.
+* **필요한 회귀 테스트:** (Unit) 상대경로·파일 경로·읽기 전용 경로 입력 시 `configure_paths`가 `ValueError`/`OSError`를 즉시 발생. (Integration) 잘못된 값으로 `--preflight` 실행 시 exit 1과 안내 메시지.
 
-- **위치:** `src/ui/widgets/crawler_tab_parts/crawl_control_parts/finish.py:30-50,111-116`; `snapshot_worker.py:13-24`; `src/core/services/price_snapshots.py:14-71`; `src/core/database_parts/crawl_snapshot_parts/price_snapshot_write_ops.py:175-197`.
-- **우선순위:** High
-- **신뢰도:** Confirmed
-- **문제:** 완료 handler는 수집 중단 여부를 화면에 표시하지만 스냅샷 저장은 계속 호출한다. 입력은 필터 적용 후 `collected_data`이고, 집계 키에 run ID·필터·표본 완전성이 없다. 동일 날짜·평형·거래유형·지표의 기존 min/max/avg/count를 이번 부분 표본으로 교체한다.
-- **발생 조건:** 같은 날짜에 정상 전체 수집 후 가격/면적 필터를 좁혀 재수집하거나, 같은 그룹의 일부 결과를 모은 뒤 중단할 때. 수집 오류/페이지 누락이 정상 반환되는 ISSUE-001도 같은 영향을 만든다.
-- **영향:** 날짜별 시세 추이·표본 수가 수집 조건 변경에 따라 흔들린다. 부분 실행에 없던 다른 평형의 기존 행은 그대로 남아 한 날짜에 서로 다른 관측 범위가 섞일 수도 있다. 과거 전체 집계 값은 현재 행에서 사라진다.
-- **근거:** 실제 `build_price_snapshot_rows`와 DB bulk 저장으로 동일 평형의 9억/15억 두 건을 저장한 뒤 9억 한 건을 저장했다. 결과 `(min,max,avg,count)=(90000,90000,90000,1)`로, 기존 `(90000,150000,120000,2)`가 교체됐다. 완료 함수에는 stopped 상태의 저장 skip이나 성공성 검사가 없다.
-- **반증 확인:** 날짜별 upsert는 중복 방지에 적절하고, write lock·transaction·월세 지표 분리·자산 구분도 있다. 문제는 upsert 자체가 아니라 교체를 허용하는 표본 기준이 없다는 점이다. 완료 단계는 현재 동기 저장이므로 예전 감사의 백그라운드 스냅샷 종료 경합은 이번 이슈로 재사용하지 않았다. 표 표시용 정렬/묶기만 바꾸는 것과 수집 필터 변경도 구분했다.
-- **호출/영향 범위:** CodeGraph 기준 UI finished → `_save_price_snapshots` → rows builder → SQLite upsert → price snapshot queries/분석·차트. export에는 현재 표본이 나가지만, DB 통계에는 필터 조건이 기록되지 않는다.
-- **권장 수정 방향:** 표준 일별 통계는 완전한 기준 표본에서만 교체한다. 필터별 통계가 목적이라면 query fingerprint/run ID를 저장하고 차트에서 구분한다. stopped/partial 실행은 전체 통계를 유지하고 별도 부분 실행 기록으로 남긴다. 완전 실행의 그룹 집합 교체 정책도 명확히 한다.
-- **필요한 회귀 테스트:** 같은 날짜 전체→필터→중단 순서에서 전체 집계가 유지되는지, 재완료한 전체 실행만 기준 통계를 교체하는지 검증한다. 월세 deposit/rent, 사라진 평형 그룹, 0건·부분 페이지도 포함한다.
+### ISSUE-003 cryptography 핀 50.0.2가 현재 검증 환경(Windows ARM64)에 설치 불가
 
-### [ISSUE-004] 분양권 포함 설정을 바꿔도 이전 조건의 캐시를 재사용
+* **위치:** `requirements.txt`(`cryptography>=50.0.2`) / 사용처 `src/utils/update_manifest.py`(Ed25519), `src/utils/update_installer.py`
+* **우선순위:** Medium / **신뢰도:** Likely(근거 강함)
+* **문제:** 이 머신(Windows ARM64, Python 3.15)의 설치된 버전은 **46.0.3**(직접 확인)으로 요구 하한에 미달하고, 이전 후속 기록(`docs/AUDIT_FIXES_2026-10-18.md` §로컬 검증 환경)에 ARM64 wheel 부재+maturin 빌드 실패가 기록되어 있다. 즉 `requirements.txt` 그대로는 이 플랫폼에서 신규 설치가 막힌다.
+* **발생 조건:** Windows ARM64(및 wheel이 없는 조합)에서 `pip install -r requirements.txt` 실행 시.
+* **영향:** 설치 단계 차단. 앱 로직 결함은 아니며 CI(`windows-latest`=x64)에는 영향 없으나, 해당 플랫폼 사용자는 업데이트 서명 검증 경로를 포함한 전체 설치를 진행할 수 없다.
+* **근거:** (1) 이 세션에서 `cryptography.__version__` → `46.0.3` 직접 확인. (2) 저장소 자체 문서에 설치 실패 경위와 버전 고정 유지 사유 기록. 사용처는 서명 검증뿐이라 구버전에서도 API는 동작하나, 핀과 실환경이 어긋난 상태다.
+* **반증 확인:** 감사 제약상 재설치를 시도하지 않아(불필요한 의존성 설치 금지) 실패 로그를 재현하지는 않았다. 그러나 버전 미달 사실과 저장소 기록이 일치하므로 설치 차단은 강하게 추정된다. x64 CI 통과와 혼동하지 않았다.
+* **호출/영향 범위:** `requirements.txt` → 설치 전체. 영향 모듈: 없음(런타임 코드 문제가 아님).
+* **권장 수정 방향:** ARM64용 조건부 핀(`sys_platform`/`platform_machine` 마커) 또는 하한 완화+`test_requirements_pins.py`를 플랫폼별로 분리. 어느 쪽이든 보안 검토(서명 검증용 라이브러리이므로) 후 결정.
+* **필요한 회귀 테스트:** (Platform-specific) Win-ARM64에서 `pip install -r requirements.txt --dry-run` 또는 핀 충족 검사. (Unit) `verify_release_manifest`는 버전과 무관하게 기존 테스트로 커버.
 
-- **위치:** `src/core/engines/playwright_parts/complex_mode_parts/cache_flow.py:34-80`; `article_api.py:44-65`; `src/core/cache.py:41-97`; `src/ui/app_parts/settings_preset.py:52-118`; `src/ui/dialogs/settings.py:457-522`.
-- **우선순위:** Medium
-- **신뢰도:** Confirmed
-- **문제:** `include_pre_sale_rights`는 API의 `realEstateType`에 `PRE`를 추가하지만 캐시 context/key에는 없다. 설정 저장·runtime 설정 반영 경로에서도 해당 캐시를 무효화하지 않는다. 새 수집마다 캐시 객체를 만들어도 JSON에 저장된 같은 키를 다시 읽는다.
-- **발생 조건:** 기본 활성 캐시 TTL 안에 동일 단지/거래유형을 수집하고 분양권 포함을 토글한 뒤 재수집할 때.
-- **영향:** 켜도 PRE가 안 나오거나, 끄고도 이전 PRE 포함 결과가 남을 수 있다. TTL 만료/캐시 비활성 후 재수집으로 회복 가능하므로 Medium으로 평가한다.
-- **근거:** 실제 `CrawlCache`와 `_crawl_target_with_cache`로 캐시를 미리 채우고 옵션 False→True를 바꿨다. API URL은 달라졌지만 두 실행 모두 `cache_hit=True`, 변경 후 raw_count는 기존 1건이었다. 상세 처리만 stub으로 대체해 캐시 선택 경로를 분리 검증했다.
-- **반증 확인:** asset/mode/좌표/마커 분리는 이미 있다. 캐시 hit 뒤 재처리하는 로컬 필터는 가격·면적 필터이며 PRE 포함 여부를 다시 적용하지 않는다. 설정 dialog와 상위 apply_settings/runtime_settings에도 무효화가 없다. 새 엔진의 URL 생성은 캐시 hit 반환 뒤에는 실행되지 않는다.
-- **호출/영향 범위:** CodeGraph 기준 settings → runtime kwargs/새 CrawlerThread → cache flow → filtered details/history/UI. APT 직접 수집에서 확정했으며 지도 모드도 같은 cache context 구성 방식을 공유한다.
-- **권장 수정 방향:** upstream 결과 집합을 바꾸는 옵션과 schema/version을 캐시 fingerprint에 포함한다. fingerprint 없는 기존 엔트리의 호환 정책을 정한다. 단순 가격·면적 필터는 raw cache 후 적용이므로 무조건 키에 넣을 필요는 없다.
-- **필요한 회귀 테스트:** PRE off→on, on→off와 재시작 후 persisted cache 로드에 대해 잘못된 캐시가 hit하지 않아야 한다. 동일 fingerprint 재조회는 계속 hit해야 한다.
+### ISSUE-004 단지번호 검증 불일치(수동 입력은 검증, 내부 적재는 무검증)
+
+* **위치:** `src/ui/widgets/crawler_tab_parts/crawl_control_parts/tasks.py` :: `add_task`, `_add_complex`, `_restore_crawler_tasks`→`_append_task_row`
+* **우선순위:** Low / **신뢰도:** Confirmed
+* **문제:** 수동 입력(`_add_complex`)은 `_complex_id_regex`로 숫자 검증을 하지만, `add_task`는 비어있지 않으면 통과하고, `_restore_crawler_tasks`·`_append_task_row`는 검증이 전혀 없다. 묶음·URL 일괄·예약 복원 경로로 비정상 cid가 작업 목록에 들어갈 수 있다.
+* **발생 조건:** DB 묶음에 비정상 cid가 들어 있거나(레거시·수동 수정), URL 파싱 실패값이 그대로 적재될 때.
+* **영향:** 낮다. 무효 cid는 수집 루프에서 대상별 실패로 격리되고(`_record_pair_failure` 계열), 소멸·통계는 완전 수집 대상에서만 갱신되므로 오염되지 않는다. 다만 실패 로그와 빈 페이지 요청이 늘어난다.
+* **근거:** `tasks.py` 50–71행(정규식 검증) vs 114–128행(`cid_text` 비어있음 검사만) vs `_restore_crawler_tasks`(무검증 `_append_task_row`)를 직접 대조했다.
+* **반증 확인:** 엔진별 실패가 전체 실행을 깨지 않고 부분 수집으로 격리됨을 `collection_result` 계약과 무결성 테스트로 확인했으므로 Critical/High이 아니다.
+* **호출/영향 범위:** `settings_preset._add_complexes_from_dialog`, `schedule_run._run_scheduled`(묶음 적재), `dialogs._add_complexes_from_url` → `add_task`/`_append_task_row`.
+* **권장 수정 방향:** `add_task`에 숫자 검증 일원화(`_parse_manual_complex_text`와 같은 판정), 복원 경로는 검증 실패 행을 건너뛰고 로그에 남긴다.
+* **필요한 회귀 테스트:** (Unit) `add_task("x", "abc")` → `False`+목록 미변경, 예약 복원에 비정상 cid 포함 시 건너뜀+로그 1건.
+
+### ISSUE-005 내보내기·업데이트 임시 파일의 크래시 잔류물
+
+* **위치:** `src/core/export.py` :: `_atomic_target` / `src/utils/update_installer.py` :: `_write_json`
+* **우선순위:** Low / **신뢰도:** Confirmed
+* **문제:** 원자 교체용 임시 파일(`.export-*.tmp`, `<name>.<uuid>.tmp`)은 `os.replace` 성공 시 정리되지만, 교체 직전 크래시·강제 종료 시 잔류한다. 시작 시 잔류물 정리 루틴이 없다.
+* **발생 조건:** 내보내기/업데이트 기록 중 프로세스 강제 종료.
+* **영향:** 낮다. 데이터 손상은 없고(`os.replace` 전이므로 원본 보존) 디스크에 작은 잔류 파일이 남는 정도다.
+* **근거:** `_atomic_target` 35–50행(`finally`에서 `tmp_path` 삭제 시도하나 크래시 시 미실행), `_write_json` 34–37행(동일 패턴) 확인.
+* **반증 확인:** 정상·예외 종료 경로에서는 정리되므로 일상 동작에 영향이 없다. 잔류물은 다음 실행에 영향 주지 않는다(고유 이름).
+* **호출/영향 범위:** `export_excel/export_csv/export_json`, `_result_path` 기록. 영향 모듈: 내보내기·업데이트 결과 파일 주변.
+* **권장 수정 방향:** 부팅 시 `data/`·`updates/`의 `*.tmp`·`.export-*` 정리(7일 초과분 등) 1회 수행.
+* **필요한 회귀 테스트:** (Unit) 오래된 tmp 잔류물 존재 상태에서 부팅 정리 함수 호출 → 잔류물 삭제·정상 파일 유지.
 
 ## 5. Potential Functional Gaps
 
-- **Confirmed Gap — 상세 hydration의 RSC 명시 처리 부재:** 현재 라이브 페이지에 `self.__next_f.push`가 있고 `_read_hydration_state`는 전통적인 window 전역 목록만 읽는다. 다만 HTML corpus·DOM·front-api 경로가 있으므로 상세 전체 실패라고 결론 내리지 않았다. RSC/streaming 상태를 포함한 현재 상세 표본의 필드별 추출률을 먼저 측정해야 한다.
-- **Confirmed Gap — 분석 표본의 출처·완전성 추적 부족:** 스냅샷에 필터 fingerprint, raw_count, valid_count, failed_page, 원본/파서 버전이 없다. ISSUE-001/003 수정 시 함께 필요하다. 물리 DB 무결성 검사만으로는 통계 오류를 탐지할 수 없다.
-- **Likely Gap — 목록 면적 정밀도:** 라이브 목록 139㎡와 상세 139.94㎡를 확인했다. 현재 정규화는 목록 `area1` 중심이며 상세 보강은 중개·기전세 중심이다. 소수 경계의 면적 필터·평당가에 차이가 생길 수 있다. 공급/전용 및 근사/정밀값을 구분하는 보완점이며, 목록 계약에 따른 정수 면적 자체를 파싱 버그로 분류하지 않는다.
-- **Confirmed Gap — 핵심 안정화 테스트의 CI 누락:** `ci.yml`은 `NAVERLAND_SKIP_PLAYWRIGHT_TESTS=1`이며 core subset에 `test_playwright_engine_stabilization.py`, `test_response_capture_normalize.py`, `test_geo_markers_cortar.py`가 없다. 로컬 235개 성공이 기본 CI에서 같은 경로를 보호한다는 뜻은 아니다. 브라우저 없는 fake 기반 엔진 테스트도 함께 제외되는 현재 구성을 재검토할 필요가 있다.
-- **추정 — 광고 표본과 실제 주택 표본의 통계 차이:** 라이브에 `sameAddrCnt` 및 반복 중개 광고가 존재하고, snapshots builder는 입력 행 가격을 그대로 집계한다. 광고별 평균이 목적이면 정상이다. 사용자에게 주택별 시세로 설명하려면 중복 정의·가중치를 먼저 합의해야 하며, 이를 확정적인 중복 저장 버그로 보지 않는다.
-- **추정 — 시각/재실행 의미:** 예약은 로컬 datetime, DB 일자는 SQLite CURRENT_DATE를 사용한다. 한국 자정~09시의 일자 기준, 같은 날 재관측·소멸 지연, 중간 종료 후 재개 정책을 명시할 필요가 있다. 이번 감사에서 시간대 전체 경계를 재현하지 않았으므로 별도 확정 이슈는 만들지 않았다.
+* **Confirmed Gap — 예약 실패 시 무인 알림 부재:** 예약이 건너뛰어져도 상태바 문구·로그 외에 재확인 수단(다음 실행 시 요약, 실패 카운터)이 없다. 사용자는 아침에 수집이 안 된 것을 모를 수 있다. 현재 버그가 아니라 안정성 보완점이다.
+* **Confirmed Gap — 중단 지점 재개 없음:** README에 명시된 설계(재실행=새 수집, 자동 재개 미제공). 장시간 대량 수집이 막판에 끊기면 처음부터 다시 실행해야 한다. 문서화된 제한이므로 버그로 보지 않는다.
+* **결정 사항(갭 아님) — 원본 응답 아카이브 없음:** `docs/AUDIT_FIXES_2026-10-18.md`에 진단 JSON·최신 이력·일별 집계만 보관하고 전체 원본 아카이브는 추가하지 않기로 기록, README도 JSON 내보내기로 보존하도록 안내한다. 의도적 범위 결정이므로 기능 누락으로 기재하지 않는다.
+* **Likely Gap — 로컬 DB·JSON 무암호화:** 중개사 전화번호 등 개인정보가 평문 SQLite/JSON에 저장된다. README는 로컬 저장임을 명시하고 외부 전송이 없으므로 위협 모델상 허용 범위이나, 분실·공유 PC 시나리오에서는 OS DPAPI 등 보호 여지가 있다(추정 아님 — 파일 평문 저장은 코드로 확인, 위협 심각도는 추정).
+* **추정 — 장시간 실행·절전 복구 미검증:** 예약 대기 중 절전/재부팅 시 타이머·락 상태 복원에 대한 테스트·문서가 없다. 실제 장애를 관측한 것은 아니므로 추정으로만 기재한다.
+* **추정 — Linux/macOS 실동작 미검증:** 경로 분기는 3 OS를 처리하지만, 이번 감사에서 실기 확인은 Windows에 한정된다. 추정으로만 기재한다.
 
 ## 6. Documentation Mismatches
 
-| 문서 설명 | 현재 구현/관측 | 영향 및 정정 방향 |
-|---|---|---|
-| README의 저장 위치 `data/real_estate.db` | `paths.py::get_db_path`는 `data/complexes.db`; frozen은 사용자 앱 데이터 기준 | 백업·장애 분석 시 잘못된 파일을 찾을 수 있음. 실행 형태별 실제 경로를 안내해야 함 |
-| README의 모든 수집 데이터를 SQLite에 보관한다는 표현 | article_history는 최신 상태 갱신이며 목록의 모든 원본 필드·각 실행의 원본 표본을 누적 저장하지 않음. 캐시는 TTL 있는 별도 JSON | 완전한 데이터 아카이브와 가격 이력 기능의 범위를 구분해야 함 |
-| 8월 사이트 조사 문서의 fin HTML 장애/404 중심 설명 | 이번 실제 매물 URL은 지도 layer에 정상 상세를 표시; RSC 상태 존재 | 문서는 당시 관측으로는 유효하지만 현재 장애 판정 기준으로 일반화하면 안 됨. 현재 정상/오류 표본을 함께 갱신해야 함 |
-| 기존 PROJECT_AUDIT의 PyQt6 표기·스냅샷 종료 경합 | 현재 PySide6이며 완료 시 동기 스냅샷 저장과 워커 대기 메서드 존재 | 이전 결과는 현 상태를 대표하지 않아 이 보고서에서 교체함 |
-
-README의 Playwright 기본/Selenium 보조, APT/VL 범위, CSV/Excel, 예약 수집 설명은 확인 범위에서 대체로 구현과 일치한다. Linux/macOS 정식 지원이 약속된 프로젝트로 해석하지 않았다.
+* **없음이 아닌 있음 1건(Confirmed):** 작업 순서가 요구한 `CLAUDE.md`·`AGENTS.md`가 저장소 루트에 **존재하지 않는다**(직접 조회 실패 확인). 프로젝트 규칙 파일로는 `DESKTOP_UI_DESIGN_RULES.md`·`docs/`·`.github`·스크립트가 실제 사용된다. 감사 수행에는 지장이 없었으나, 외부 문서·자동화가 두 파일을 가정한다면 깨진다.
+* **없음(확인됨):** 버전 표기 — README 배지 `v15.14` = `src/utils/version.py::APP_VERSION` 일치. Python 요구 — README `3.11+` vs CI `3.15`는 포함 관계라 모순 아님. 데이터 위치·UTC 날짜·예약 catch-up 정책 설명은 코드와 일치. `docs/AUDIT_FIXES_2026-10-18.md` 링크 유효.
+* **경미한 차이 1건:** README `python -m pytest -q` 한 줄 실행 안내 vs 실제 전체 소요(약 270초, 이전 기록 기준)와 Qt offscreen·격리 환경 전제. 처음 실행하는 기여자가 당황할 수 있는 수준으로, 기능 불일치는 아니다.
 
 ## 7. Recommended Fix Plan
 
 ### Phase 1 — Immediate
 
-1. **ISSUE-001:** 수집 결과에 complete/partial/failed 및 정상 빈 결과의 스키마 검증을 도입한다. partial/failed가 정상 캐시·소멸·전체 통계 교체로 흐르지 않도록 끝까지 전달한다.
-2. **ISSUE-002:** 원본 관측 ID/존재 갱신을 필터와 분리한다. 변경 전까지 필터 활성 실행의 소멸 판정을 막는다.
-3. **ISSUE-003:** 중단/부분/필터 실행이 기존 기준 통계를 덮어쓰지 않도록 저장 게이트를 둔다. 기존 집계 복구는 충분한 원본이 있는 경우에만 수행한다.
-
-이 단계는 실제 수집 데이터의 신뢰도 회복이 목적이다. 이번 감사 중 기존 데이터 재분류·통계 재계산은 수행하지 않았다.
+* ISSUE-001: 예약 실패 슬롯 기록 정책 분리(지속 실패는 슬롯 기록, 일시는 백오프)+무인 경로 `QMessageBox` 제거.
+* ISSUE-002: `configure_paths`에 `resolve`+디렉터리 검증+부팅 중단, `--preflight`에 경로 검사 추가.
+* ISSUE-003: ARM64 조건부 핀 또는 하한 완화(보안 검토 병행).
 
 ### Phase 2 — Stability
 
-1. ISSUE-004의 PRE/cache fingerprint를 수정한다.
-2. 429·5xx 재시도는 페이지별 진행 상태와 bounded backoff를 유지하고, 복구 실패 시 partial을 보존한다. 무조건 추가 재시도나 Selenium 전환이 데이터 완전성을 보장한다고 가정하지 않는다.
-3. 목록/상세의 필수 필드·가격/면적 유효성·오류 코드·필드 결측률을 계측하고, invalid row를 정상 0값 데이터와 구분한다.
-4. Windows 실행 환경의 Qt DLL 문제를 별도 깨끗한 환경에서 확인한다. 실행 경로 문서와 데이터 백업 경로를 정정한다.
-5. 한국 일자 기준, 같은 날 소멸 지연 정책, 앱 중단 후 재수집·예약 catch-up 의미를 명시하고 경계 테스트를 추가한다.
+* ISSUE-004: 단지번호 검증 일원화(추가·복원·URL 경로 동일 판정).
+* ISSUE-005: 부팅 시 임시 파일 정리.
+* 예약 건너뜀 요약(다음 실행·다음 부팅 시 미실행 슬롯 안내) 추가로 무인 실패 가시성 확보.
+* README 테스트 안내에 소요 시간·격리 환경 전제 2줄 보강.
 
 ### Phase 3 — Structural
 
-1. 수집 결과를 타입 있는 실행 결과 모델로 만들고 API/DOM/캐시/fallback의 완료성 의미를 통일한다.
-2. 실행 메타데이터·관측 표본·표시 결과·기준 통계의 책임을 분리한다. 필요에 따라 보관 기간이 있는 원본 또는 관측 이벤트 저장을 도입한다.
-3. 실제 네이버 응답을 최소화·익명화한 계약 fixture를 유지하고, 브라우저 없는 핵심 엔진 테스트를 기본 CI에 포함한다.
-4. 상세 parser는 현재 map layer/RSC/네트워크 JSON을 필드별로 검증하고 DOM fallback과의 선택 기준을 정한다. 작동하는 전체 경로를 근거 없이 재작성할 필요는 없다.
+* 예약 실행 상태머신(대기→실행→성공/일시실패/지속실패) 분리로 `_check_schedule`/`_run_scheduled`의 슬롯 판정을 테스트 가능하게 추출.
+* 경로·설정 부트스트랩의 실패를 값 객체(성공/실패+사유)로 반환해 호출자가 로그 후 계속할 수 없게 강제.
+* 플랫폼별 설치 매트릭스(CI에 ARM64 핀 검사 또는 문서 명시).
 
 ## 8. Test Recommendations
 
-| 종류 | 입력/조건 | 기대 결과 |
-|---|---|---|
-| Unit / ISSUE-001 | 200 정상 목록 20건/more=true → 429, 500, invalid JSON, missing list | 앞선 데이터는 보존하되 complete=false; 마지막 성공 페이지·실패 원인 포함 |
-| Unit / ISSUE-001 | `articleList=[]`, `articles=[]`, `{}`, `{'success':false}`, `articleList`의 비-list·비-dict 원소 | 명시적 유효 빈 목록만 confirmed_empty; 나머지는 schema/HTTP 오류 또는 invalid row로 분리 |
-| Integration / ISSUE-001 | partial 응답을 실제 cache flow→loop→이력/스냅샷으로 전달 | 정상 positive/negative 캐시 생성 금지, run_status partial/failed, 소멸·기준 집계 교체 없음 |
-| Regression / ISSUE-001 | 50번째 페이지에서도 more=true | truncated/partial이 최종 결과까지 유지되고 UI/이력에서 완전 완료와 구별됨 |
-| Integration / ISSUE-002 | 어제 저장한 9억/15억, 오늘 둘 다 응답, 최대 10억 필터 | 표시 1건, 존재/active 2건; 15억을 소멸시키지 않음 |
-| Regression / ISSUE-002 | 위 사례의 면적·월세 보증금·월세 필터, 캐시 hit, APT/VL 동일 ID | 존재 판정이 필터와 독립적이며 자산·거래 scope가 섞이지 않음 |
-| Integration / ISSUE-003 | 같은 날 전체 2건 평균 12억 → 필터 1건 9억 → stopped | 기준 통계 평균 12억/count=2 유지. 부분 실행은 별도 기록 |
-| Regression / ISSUE-003 | 전체 재완료 때 특정 평형 0건, 월세 deposit/rent, failed 타깃 공존 | 그룹 삭제/유지 정책 일관, 지표 분리, 실패 타깃 과거 통계 보존 |
-| Unit/Integration / ISSUE-004 | PRE off→on→off, 동일 raw cache JSON 재로드 | 옵션이 달라지면 이전 조건 cache miss, 동일 fingerprint만 hit |
-| E2E / 단지 | 격리 데이터 디렉터리, 소형 APT 단지, 매매/전세/월세, 전체 페이지 캡처 | API unique ID 수와 정규화 수/필터 수/DB 수가 설명 가능; 누락·중복·오류가 계수로 남음 |
-| E2E / 지도 | 알려진 좌표와 cortarNo, APT/VL 각각 한 범위, 마커 전환 실패 주입 | API 마커 대체 경로 또는 명확한 incomplete; 미완료 영역의 소멸/기준 통계 갱신 없음 |
-| E2E / 상세 | 정상 fin map layer, 과거 404, 늦은 hydration, 429 front-api | 정상 map을 오류로 오판하지 않고 매물 ID 일치 확인; 빈 상세가 기존 중개 정보를 지우지 않음 |
-| Unit / 실응답 정규화 | `19억 5,000`, 139/114㎡ 목록, 139.94/114.88㎡ 상세, `2억/220` 월세 | 195000만원·20,000만원/220만원 분리; 공급/전용·근사/정밀의 출처 유지 |
-| Concurrency | 수동/지도/예약 동시에 시작, 기존 crawl lock 소유자 있음 | 한 실행만 시작, 다른 실행이 타인의 락을 해제하지 않음; 종료 후 락 재획득 가능 |
-| Concurrency / 복구 | SQLite locked·disk full, history bulk 실패 후 개별 실패, 종료 중 저장 | rollback 또는 명시적 저장 실패; 성공으로 숨기지 않음. 기존 원본 DB는 보존 |
-| Platform-specific | 한글/공백/긴 경로, 읽기 전용 출력, Excel 열린 파일, CSV 한글 | 성공 파일은 완전한 UTF-8 BOM/Excel, 실패 시 기존 파일 보존과 명확한 오류 |
-| Platform-specific | Windows x64/ARM64, Python 지원 버전의 깨끗한 환경 | PySide6/Fluent binding·DLL import 및 packaged Chromium 실행 확인. Linux/macOS는 지원할 경우 별도 수행 |
-| Regression / 일자 | KST 00:00/08:59/09:00, DB UTC 경계, 같은 날 2회와 다음 날 실행 | 정의된 snapshot_date·last_seen·소멸 시점 일치; 예약 슬롯 중복 실행 없음 |
-| Data Quality | 0/누락 가격·면적, 필수 ID 누락, 중복 광고, 상세 결측 | invalid/missing/duplicate 수를 구분하고 분석 포함 기준이 고정됨; 알 수 없는 값을 실제 0으로 오해하지 않음 |
-
-대상 API가 429를 반환하면 계약 검증 실패로 기록하고 요청을 종료/완화한다. captcha나 차단을 우회하는 테스트를 요구하지 않는다. 모든 쓰기 테스트는 임시 DB·설정·출력 경로에서 수행한다.
+* ISSUE-001 — Integration: 빈 묶음 슬롯에서 `_check_schedule` 2틱 → `start_crawling` 1회·쓰기 없음·팝업 없음. Unit: `busy`는 슬롯 미기록, `no_target`은 슬롯 기록. Concurrency: 예약 틱과 수동 시작이 겹칠 때 한쪽만 실행되고 다른 쪽은 스킵 로그 1건.
+* ISSUE-002 — Unit: 파일 경로 입력 시 즉시 `ValueError`, 없는 경로는 생성+절대경로 반환. Integration: 오값으로 `app_entry.py --preflight` → exit 2+안내 문구(구현 시 preflight 실패 코드 1과 구분). Platform-specific: Windows Frozen 경로(`%LOCALAPPDATA%`) 미설정 시 폴백 경로 검증.
+* ISSUE-003 — Platform-specific: Win-ARM64 `pip install --dry-run -r requirements.txt` 충족. Regression: 기존 `test_requirements_pins.py`+`test_update_manifest.py` 유지.
+* ISSUE-004 — Unit: 비정상 cid `add_task` 거부, 복원 경로 건너뜀+로그. E2E: 오염된 묶음 예약 실행 → 유효 단지만 수집되고 실행 상태 `partial`+사유 기록.
+* 핵심 흐름 — E2E(모의 전송): 완전 수집→소멸 판정·통계 교체, 부분 수집→보존·스킵 사유, 캐시 히트→통계 미교체(기존 `test_collection_integrity.py`·`test_audit_fixes.py`가 커버 중이며 유지).
+* DB — Concurrency: 복원 중 크롤 시작 시도 차단, `close_all` 타임아웃 시 복원 중단. Regression: 백업→복원→`integrity_check`+필수 테이블 존재.
+* 종료 — Integration: 수집 중 종료 요청 → 8초 타임아웃 시 종료 중단+재시도 안내, 성공 시 캐시 flush+DB close 확인.
 
 ## 9. Final Assessment
 
-| 항목 | 평가 | 근거 |
-|---|---|---|
-| Functional Correctness | **Needs Work** | 목록 계약은 현재 표본과 맞지만 수집 완전성·필터·소멸 의미가 어긋남 |
-| Runtime Stability | **Acceptable** | 엔진/캐시/DB/재시도 테스트 통과, 종료·락 방어 존재. GUI 런타임 전체는 환경 제약으로 미검증 |
-| Data Integrity | **High Risk** | 임시 DB에서 정상 매물의 소멸 오판과 기준 가격 집계 덮어쓰기 재현 |
-| Error Resilience | **Needs Work** | 429·일부 오류 방어는 있으나 중간 실패/오류 JSON을 성공으로 처리할 수 있음 |
-| Cross-platform Robustness | **Needs Work** | Windows 목표와 경로 분기 존재; 로컬 Qt DLL 문제 및 다른 OS/배포본 미검증으로 신뢰 근거 제한 |
-| Test Confidence | **Needs Work** | 235개 통과는 강점. 현재 이슈의 후속 데이터 영향·GUI E2E·실사이트 완전 수집·기본 CI 커버리지는 부족 |
+* Functional Correctness: **Acceptable** — 수집·판정·저장 계약이 코드와 회귀 테스트(`collection_integrity`, `audit_fixes` 전수 통과)로 뒷받침된다. 잔존 문제는 정책·입력 검증 수준.
+* Runtime Stability: **Acceptable** — 타임아웃·취소·락·종료 순서가 대체로 bounded이나, 예약 재시도 정책이 무한에 가까운 반복을 허용해 Needs Work 경계에 있다. 종합은 Acceptable로 본다.
+* Data Integrity: **Good** — 스냅샷 단일 트랜잭션, 복원 이중 검증+롤백, 원자 파일 교체, 손상 JSON 복구를 모두 확인했고 관련 테스트 58+25 subtests가 통과했다.
+* Error Resilience: **Acceptable** — 부분 실패 격리·429 비재시도·Selenium 취소 전파를 확인했다. 예약 실패 경로의 사용자 통지(팝업·요약 부재)만 약하다.
+* Cross-platform Robustness: **Needs Work** — Windows 경로이나 Linux/macOS 실검증·ARM64 설치 핀이 비어 있다. Windows x64 기준으로는 문제없다.
+* Test Confidence: **Acceptable** — 핵심 영역 커버리지가 넓고 격리도 갖췄다. 실제 사이트·패키징·장시간 예약은 미검증이므로 Acceptable 상한으로 본다.
 
-**실제로 먼저 수정할 문제 3개:**
-
-1. **ISSUE-001:** 중간 실패·오류 응답을 정상 완료/정상 빈 결과로 승격하지 않도록 한다.
-2. **ISSUE-002:** 필터에서 제외된 존재 매물이 소멸하지 않도록 관측 ID와 표시 필터를 분리한다.
-3. **ISSUE-003:** 불완전·중단·필터 실행이 기존 기준 가격 스냅샷을 덮어쓰지 않도록 한다.
+**실제로 먼저 수정할 문제 3개:** ISSUE-001(예약 실패 슬롯 정책), ISSUE-002(데이터 경로 검증), ISSUE-003(ARM64 설치 핀).

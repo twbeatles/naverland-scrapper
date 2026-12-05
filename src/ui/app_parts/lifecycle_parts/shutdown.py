@@ -70,6 +70,11 @@ class AppLifecycleShutdownMixin:
             "window_geometry", [self.x(), self.y(), self.width(), self.height()]
         )
         try:
+            # PERF-001: 합쳐져 미뤄진 설정 쓰기를 종료 전에 반영한다.
+            settings.flush()
+        except Exception as flush_exc:
+            ui_logger.debug(f"설정 flush 무시: {flush_exc}")
+        try:
             for _tab_name in ("crawler_tab", "geo_tab"):
                 try:
                     _tab = getattr(self, _tab_name, None)

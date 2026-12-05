@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from copy import deepcopy
 from threading import Lock
 from typing import Any
@@ -15,6 +16,9 @@ from src.utils.json_store import atomic_write_json, load_json_with_recovery
 from src.utils.logger import get_logger
 
 _LIGHT_DEFAULTS_MIGRATION_KEY = "light_defaults_migrated_v1"
+
+#: PERF-001: update() 연속 호출의 파일 쓰기 합치기 윈도우(초).
+_SAVE_COALESCE_SECONDS = 0.25
 
 
 def _apply_light_defaults_migration(payload: dict[str, Any]) -> dict[str, Any]:
@@ -66,6 +70,8 @@ class SettingsManager:
             return
         self._initialized = True
         self._settings: dict[str, Any] = deepcopy(DEFAULT_SETTINGS)
+        self._last_save_at = 0.0
+        self._save_pending = False
         self._load()
 
     def _load(self):
@@ -85,12 +91,26 @@ class SettingsManager:
             self._settings = deepcopy(DEFAULT_SETTINGS)
             self._save()
 
-    def _save(self):
+    def _save(self, *, defer_ok=False):
+        self._settings = _sanitize_settings_payload(self._settings)
+        if defer_ok and (time.monotonic() - self._last_save_at) < (
+            _SAVE_COALESCE_SECONDS
+        ):
+            self._save_pending = True
+            return
         try:
-            self._settings = _sanitize_settings_payload(self._settings)
             atomic_write_json(paths_util.get_settings_path(), self._settings)
         except OSError as e:
             get_logger("SettingsManager").warning(f"설정 저장 실패: {e}")
+            self._save_pending = True
+            return
+        self._last_save_at = time.monotonic()
+        self._save_pending = False
+
+    def flush(self) -> None:
+        """PERF-001: 합쳐져 미뤄진 설정 쓰기를 즉시 반영한다(종료 시 호출)."""
+        if self._save_pending:
+            self._save()
 
     def get(self, key: str, default: Any = None) -> Any:
         return self._settings.get(key, default)
@@ -117,7 +137,7 @@ class SettingsManager:
             )
         self._settings.update(payload)
         self._settings.pop("result_tab_mode", None)
-        self._save()
+        self._save(defer_ok=True)
 
 
 class _SettingsAccessor:
@@ -142,6 +162,9 @@ class _SettingsAccessor:
 
     def _save(self) -> None:
         get_settings()._save()
+
+    def flush(self) -> None:
+        get_settings().flush()
 
 
 def get_settings() -> SettingsManager:

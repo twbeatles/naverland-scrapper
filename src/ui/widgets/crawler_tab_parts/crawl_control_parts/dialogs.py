@@ -231,7 +231,9 @@ class CrawlerTabDialogOpsMixin:
                 asset_item.text() if asset_item else "APT"
             )
             url = get_complex_url(cid_item.text(), asset_type=asset_type)
-            webbrowser.open(url)
+            # SEC-001: ID가 없어 빈 URL이면 브라우저를 열지 않는다.
+            if url:
+                webbrowser.open(url)
 
     def _show_excel_template_dialog(self: Any):
         current_template = settings.get("excel_template")

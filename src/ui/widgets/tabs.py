@@ -280,4 +280,6 @@ class FavoritesTab(QWidget):
                 item_data.get("article_id", ""),
                 item_data.get("asset_type", "APT"),
             )
-            webbrowser.open(url)
+            # SEC-001: ID가 없어 빈 URL이면 브라우저를 열지 않는다.
+            if url:
+                webbrowser.open(url)

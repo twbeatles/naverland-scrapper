@@ -1,5 +1,14 @@
 # Update History
 
+## 2026-12-05: v15.15 감사 후속 2차 수정 릴리즈 (예약 정책·경로 검증·성능·이식성)
+
+- 1차(기능·런타임) 감사 수정: 예약 지속 실패 슬롯 기록+busy 120초 백오프, 무인 팝업 방지용 거래 종류 사전 점검, 건너뜀 요약 표시. `NAVERLAND_DATA_DIR` 검증+부팅 중단(exit 2), preflight 쓰기 probe, 부팅 임시 파일 정리. cryptography 조건부 핀(Win-ARM64 `>=46`) + 마커 인식 핀 테스트. 단지번호 숫자 검증 일원화.
+- 2차(성능·보안 심층·구조) 감사 수정: 설정 `update()` 250ms 합치기+종료 시 flush. `winreg` 가드 import(비-Windows 임포트 복구). logs 프로브 JSON(`live-smoke-*`·`perf_*`·`smoke_*`) 30일 정리. 빈 URL 브라우저 열기 가드 3곳.
+- 감사 문서: `PROJECT_AUDIT.md`(1차), `PROJECT_AUDIT_02.md`(2차) 신규. README 테스트 안내(약 5분·격리 환경) 및 ARM64 핀 안내 보강.
+- `APP_VERSION` v15.15, README 배지, `docs/RELEASE_NOTES_v15.15.md` 신규, `release.yml` 노트 경로 갱신.
+- 검증: 항목별 focused 테스트 + 인접 스위트 144 passed·45 subtests, UI 스케줄/복원 25 passed, pyright 0 errors, 변경 파일 ruff 통과, compileall·diff-check clean.
+- 릴리즈 방식: `v15.15` 태그 → GitHub Actions 서명 빌드·릴리즈 게시·`updates/latest.json` 갱신.
+
 ## 2026-12-02: v15.14 릴리즈 워크플로 수정 후 재배포 (v15.13 태그는 게시 없이 실패)
 
 - v15.13 Release 실행이 `Build Rust ports`에서 실패(`nothing ported yet`):

@@ -65,6 +65,29 @@ class TestCacheAndManagers(unittest.TestCase):
             self.assertTrue(settings_path.exists())
         SettingsManager.reset_for_tests()
 
+    def test_settings_update_coalesces_rapid_file_writes(self):
+        from src.core.managers_parts import settings_manager as manager_mod
+
+        settings_path = self.tmp_path / "settings.json"
+        SettingsManager.reset_for_tests()
+        try:
+            with (
+                patch("src.utils.paths.get_settings_path", return_value=settings_path),
+                patch.object(
+                    manager_mod, "atomic_write_json", wraps=manager_mod.atomic_write_json
+                ) as mock_write,
+            ):
+                for i in range(20):
+                    settings.update({"crawl_speed": f"속도{i}"})
+                self.assertEqual(settings.get("crawl_speed"), "속도19")
+                self.assertLessEqual(mock_write.call_count, 2)
+                settings.flush()
+                self.assertTrue(settings_path.exists())
+                stored = json.loads(settings_path.read_text(encoding="utf-8"))
+                self.assertEqual(stored.get("crawl_speed"), "속도19")
+        finally:
+            SettingsManager.reset_for_tests()
+
     def test_crawl_cache_set_get_clear(self):
         cache_path = self.tmp_path / "crawl_cache.json"
         with patch("src.core.cache.CACHE_PATH", cache_path):

@@ -73,6 +73,26 @@ def cleanup_old_logs(days=30):
                     removed_count += 1
             except (ValueError, OSError):
                 continue  # 파싱 실패 시 무시
+
+        # PERF-002: 스모크·성능 프로브 JSON도 같은 기한으로 정리한다.
+        # 사용자 지정 경로(--smoke-json-log 등)는 건드리지 않고 logs/ 내부만 다룬다.
+        try:
+            cutoff_timestamp = cutoff_date.timestamp()
+        except (ValueError, OSError, OverflowError):
+            cutoff_timestamp = None
+        if cutoff_timestamp is not None:
+            for probe_file in list(LOG_DIR.glob("live-smoke-*")) + list(
+                LOG_DIR.glob("perf_*")
+            ) + list(LOG_DIR.glob("smoke_*")):
+                try:
+                    if not probe_file.is_file():
+                        continue
+                    if probe_file.stat().st_mtime > cutoff_timestamp:
+                        continue
+                    probe_file.unlink()
+                    removed_count += 1
+                except OSError:
+                    continue  # 사용 중이거나 권한 문제 시 무시
         if removed_count > 0:
             log_cleanup_logger.info(f"오래된 로그 파일 {removed_count}개 삭제")
     except Exception as e:
