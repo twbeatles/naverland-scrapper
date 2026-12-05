@@ -113,7 +113,9 @@ def configure_paths(base_dir: Path | str) -> Path:
     """
     global _configured_base_dir
     try:
-        resolved = Path(base_dir).expanduser().resolve()
+        # abspath까지만 정규화하고 resolve()는 쓰지 않는다. CI 러너의 8.3
+        # 짧은 경로(RUNNER~1)를 풀어버리면 호출자가 준 경로와 달라진다.
+        resolved = Path(os.path.abspath(os.fspath(Path(base_dir).expanduser())))
     except OSError as exc:
         raise ValueError(
             f"데이터 경로를 확인할 수 없습니다: {base_dir} ({exc})"

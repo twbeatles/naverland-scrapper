@@ -362,7 +362,7 @@ def run_preflight_checks(
     return len(errors) == 0, errors
 
 
-def check_directory_writable(directory) -> str | None:
+def check_directory_writable(directory) -> Optional[str]:
     """ISSUE-002: 디렉토리에 실제 쓰기가 가능한지 probe 파일로 확인한다."""
     probe = Path(directory) / ".preflight-write-probe.tmp"
     try:
