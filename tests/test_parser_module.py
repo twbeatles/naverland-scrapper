@@ -445,6 +445,106 @@ class TestNaverURLParser(unittest.TestCase):
         self.assertEqual(vl_name, "빌라단지")
         self.assertEqual(mock_fetch.call_count, 2)
 
+    def test_fetch_name_via_shared_fin_page_resolves_vl(self):
+        import json
+
+        from src.core.services.site_contract import FIN_API_ORIGIN_PAGE
+
+        class _FinNamePage:
+            def __init__(self):
+                self.goto_urls = []
+
+            def goto(self, url, wait_until="domcontentloaded", timeout=None):
+                self.goto_urls.append(url)
+
+            def evaluate(self, _script, _url):
+                return {
+                    "status": 200,
+                    "body": json.dumps(
+                        {
+                            "isSuccess": True,
+                            "result": {"name": "골든빌", "type": "A06"},
+                        }
+                    ),
+                }
+
+        page = _FinNamePage()
+        name = NaverURLParser.fetch_name_via_shared_fin_page(
+            page, "615902", asset_type="VL"
+        )
+        self.assertEqual(name, "골든빌")
+        self.assertEqual(page.goto_urls, [FIN_API_ORIGIN_PAGE])
+
+    def test_fetch_name_via_shared_fin_page_returns_empty_on_failure(self):
+        class _BrokenPage:
+            def goto(self, *_args, **_kwargs):
+                raise RuntimeError("navigation failed")
+
+            def evaluate(self, *_args, **_kwargs):
+                raise RuntimeError("no page")
+
+        self.assertEqual(
+            NaverURLParser.fetch_name_via_shared_fin_page(
+                _BrokenPage(), "615902", asset_type="VL"
+            ),
+            "",
+        )
+
+    def test_shared_fallback_session_resolves_vl_name_without_browser_launch(self):
+        import json
+        from typing import Any, cast
+
+        from src.core.parser_parts.browser_fallback import (
+            ArticleLookupBrowserFallbackSession,
+        )
+
+        class _FinNamePage:
+            def goto(self, *_args, **_kwargs):
+                return None
+
+            def evaluate(self, _script, _url):
+                return {
+                    "status": 200,
+                    "body": json.dumps(
+                        {
+                            "isSuccess": True,
+                            "result": {"name": "골든빌", "type": "A06"},
+                        }
+                    ),
+                }
+
+        session = ArticleLookupBrowserFallbackSession(NaverURLParser)
+        session._page = cast(Any, _FinNamePage())
+        try:
+            self.assertEqual(
+                session.fetch_complex_name("615902", asset_type="VL"), "골든빌"
+            )
+            self.assertEqual(session.fetch_complex_name("", asset_type="VL"), "")
+        finally:
+            session._page = None
+
+    def test_fetch_name_impl_dedupes_identical_vl_urls(self):
+        from urllib.error import URLError
+
+        requested = []
+
+        def _fail(req, timeout=None):
+            requested.append(req.full_url)
+            raise URLError("not found")
+
+        with patch("urllib.request.urlopen", side_effect=_fail):
+            vl_name = NaverURLParser._fetch_name_impl("615902", asset_type="VL")
+            self.assertEqual(vl_name, "단지_615902")
+            self.assertEqual(len(requested), 1)
+            self.assertIn("/api/houses/615902", requested[0])
+
+            requested.clear()
+            apt_name = NaverURLParser._fetch_name_impl("3833", asset_type="APT")
+            self.assertEqual(apt_name, "단지_3833")
+            self.assertEqual(len(requested), 2)
+            self.assertIn("/api/complexes/overview/3833", requested[0])
+            self.assertIn("/api/complexes/3833", requested[1])
+
 
 class TestMapLinkParsing(unittest.TestCase):
     def test_fin_complex_and_house_patterns(self):

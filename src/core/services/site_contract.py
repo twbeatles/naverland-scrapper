@@ -11,8 +11,9 @@
 - Keyword flow: ``/api/autocomplete`` (suggestions, no IDs) then
   ``/api/search`` (complexes with ``complexNo`` + regions with ``cortarNo``).
   Both need a browser session (cookie-less HTTP answers 429).
-- ``single-markers/2.0`` bbox-only form returns ``[]``; the site always sends
-  ``cortarNo`` (resolved via ``/api/cortars``) alongside the bbox.
+- ``single-markers/2.0`` bbox-only form returns ``[]`` (2026-10-04; 2026-12-06
+  re-check: bbox-only also answers 200 with markers, but the site still sends
+  ``cortarNo`` resolved via ``/api/cortars`` alongside the bbox, so keep it).
 
 2026-11-25 live re-check notes (docs/NAVER_LAND_SURVEY_2026-11-25.md):
 - fin/new/m entry points and front-api contracts unchanged; live-smoke all green.
@@ -371,6 +372,10 @@ def build_single_markers_url(
 
     Live 2026-10: the bbox-only form answers ``[]``; the site always sends
     ``cortarNo`` (resolved via :func:`build_cortars_url`) alongside the bbox.
+    Live 2026-12-06: the bbox-only form also answers 200 with markers (392 in
+    the smoke area, same as with ``cortarNo``); keep sending ``cortarNo`` when
+    available since the site still does, but the direct-API fallback works
+    without it.
     """
     is_vl = str(asset_type or "").strip().upper() == "VL"
     base = SINGLE_MARKERS_HOUSE if is_vl else SINGLE_MARKERS_COMPLEX

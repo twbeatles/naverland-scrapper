@@ -179,6 +179,31 @@ class ArticleLookupBrowserFallbackSession:
                         pass
         return {}
 
+    def fetch_complex_name(self, complex_id, *, asset_type="APT") -> str:
+        """Complex name via fin ``/complex`` on the shared fallback page.
+
+        Covers IDs with no new.land record (VL since the fin.land
+        migration). Returns ``""`` when the page is unavailable.
+        """
+        cid = str(complex_id or "").strip()
+        if not cid:
+            return ""
+        try:
+            page = self._ensure_page()
+        except Exception:
+            return ""
+        if page is None:
+            return ""
+        try:
+            return str(
+                self._parser_cls.fetch_name_via_shared_fin_page(
+                    page, cid, asset_type=asset_type
+                )
+                or ""
+            )
+        except Exception:
+            return ""
+
     def close(self):
         try:
             if self._page is not None:

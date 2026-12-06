@@ -55,9 +55,13 @@ class NaverNameLookupMixin:
         except Exception:
             pass
         entity_path = "houses" if asset_token == "VL" else "complexes"
-        urls.append(
+        entity_url = (
             f"https://new.land.naver.com/api/{entity_path}/{cid}?sameAddressGroup=false"
         )
+        # VL overview and entity URLs are identical (both /api/houses/...,
+        # 404 since the fin.land migration); do not request the same URL twice.
+        if entity_url not in urls:
+            urls.append(entity_url)
 
         last_error = None
         for url in urls:
@@ -222,6 +226,22 @@ class NaverNameLookupMixin:
             get_logger("NaverURLParser").debug(
                 f"단지명 fin 조회 실패 ({complex_id}): {e}"
             )
+            return ""
+
+    @classmethod
+    def fetch_name_via_shared_fin_page(cls, page, complex_id, asset_type="APT") -> str:
+        """Complex name through fin ``/complex`` on an existing page.
+
+        new.land direct lookup carries no VL records since the fin.land
+        migration, so batch flows share one fallback page instead of
+        showing ``단지_<id>``. ``""`` on any failure.
+        """
+        try:
+            return str(
+                cls._fetch_name_via_fin_page(page, complex_id, asset_type=asset_type)
+                or ""
+            )
+        except Exception:
             return ""
 
     @classmethod

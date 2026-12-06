@@ -146,6 +146,19 @@ class _NameLookupWorker(QObject):
                 except Exception:
                     name = f"단지_{cid}"
 
+                if str(name).startswith("단지_") and not self._cancelled:
+                    # new.land direct lookup carries no VL records since the
+                    # fin.land migration; resolve through fin on the shared
+                    # fallback page instead of showing 이름 미확인.
+                    try:
+                        fin_name = browser_fallback.fetch_complex_name(
+                            cid, asset_type=asset_type
+                        )
+                    except Exception:
+                        fin_name = ""
+                    if fin_name:
+                        name = fin_name
+
                 is_verified = not str(name).startswith("단지_")
                 status = "확인됨" if is_verified else "이름 미확인"
                 self.progress.emit(

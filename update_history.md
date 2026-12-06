@@ -1,5 +1,15 @@
 # Update History
 
+## 2026-12-06: 사이트 실측 검증 + new.land VL 이름 조회 수정 (미배포)
+
+- 전수 실측: live-smoke 10프로브 전부 `[ok]`, 로그 `logs/live-smoke-2026-12-06.json`.
+  fin front-api 11종·new.land 8종·VL 단독 4종 in-page fetch 추가 확인. 상세: `docs/NAVER_LAND_SURVEY_2026-12-06.md`.
+- 사이트 변화 2건 확인(수집 영향 없음): 사이트 자체 매물 요청 `tradeType` 빈 값(앱은 명시 요청이라 정상),
+  `single-markers` bbox-only 정상화(392건, cortar 유무 동일). 관련 주석만 갱신.
+- 수정: VL 이름 조회 중복 404 1건 제거(`name_lookup.py`), 붙여넣기 대화상자 VL 이름 미확인 해소
+  (공유 fallback 페이지 fin `/complex` 해결: 615902 → "골든빌" 실측, `batch.py`·`browser_fallback.py`).
+- 검증: 인접 스위트 115 passed(신규 4건 포함), `ruff check`·`format --check` 통과, `pyright` 0 errors.
+
 ## 2026-12-05: v15.15 감사 후속 2차 수정 릴리즈 (예약 정책·경로 검증·성능·이식성)
 
 - 1차(기능·런타임) 감사 수정: 예약 지속 실패 슬롯 기록+busy 120초 백오프, 무인 팝업 방지용 거래 종류 사전 점검, 건너뜀 요약 표시. `NAVERLAND_DATA_DIR` 검증+부팅 중단(exit 2), preflight 쓰기 probe, 부팅 임시 파일 정리. cryptography 조건부 핀(Win-ARM64 `>=46`) + 마커 인식 핀 테스트. 단지번호 숫자 검증 일원화.
