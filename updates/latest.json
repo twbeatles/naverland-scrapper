@@ -1,10 +1,10 @@
 {
   "payload": {
-    "artifact_url": "https://github.com/twbeatles/naverland-scrapper/releases/download/v15.15/naverland-scrapper-v15.15.exe",
-    "expires_at": "2027-12-05T03:59:47Z",
-    "sha256": "1adfb1f3b40bb7a586a3c43bc0a468570bdc69e07eb5c68ae719aa0a5eaddc23",
-    "size": 147325931,
-    "version": "15.15"
+    "artifact_url": "https://github.com/twbeatles/naverland-scrapper/releases/download/v15.16/naverland-scrapper-v15.16.exe",
+    "expires_at": "2027-12-12T05:17:32Z",
+    "sha256": "aa671643dddfba5f65668372d48d726875d9eae4b29806bbf4776df6a7b6d772",
+    "size": 147513389,
+    "version": "15.16"
   },
-  "signature": "eDPBs6Q91h1UG82SoaWs8VTg2IyXLmj6moyjQYDx7i8NKg/bYGOVOciCszzD1mb4UWGZ2RfG8J3i4V5r8W3NAQ=="
+  "signature": "QQUz4l9c3fQlA3Y2xwMUpgEa5r2Dnx6rbj3vZOmw0aM9npkij3jaj48qEcMQy+SEz5XAsGhTKdHN90r6MyoWCg=="
 }
