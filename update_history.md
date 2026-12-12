@@ -1,5 +1,14 @@
 # Update History
 
+## 2026-12-12: v15.16 Python 3.15 단일화 + 감사 후속 전부 구현 릴리스
+
+- 기준 통일: `pyright` pythonVersion 3.15, `ruff` target-version py315, README·셋업 문서 3.15 표기, `crawl_models.py` 구버전 분기 삭제. `cryptography` ARM64 분리 핀은 유지(휠 사정).
+- 감사 후속(`PROJECT_AUDIT.md` 전 항목): 빈 URL 행 지문 매칭, 무쓰기 실행 통계-미갱신 표시, 실행↔이력 묶음 조회·연결 안내, 잘린 범위 진단 JSON 기록, 저장 실패 화면 복원, invalid_filter 슬롯 기록, 백그라운드 대량 내보내기(1천 건 초과·진행률·취소·종료 대기).
+- 안정화: ruff src·tests 전체 통과(기존 12건 해소), 불안정 URL 일괄 테스트 고정(브라우저 폴백 모의·3회 반복 통과).
+- `APP_VERSION` v15.16, README 배지, `docs/RELEASE_NOTES_v15.16.md` 신규, `release.yml` 노트 경로 갱신.
+- 검증: `npx pyright` 0 errors, ruff·compileall 통과, 전체 673 passed·1 skipped(기존 불안정 1건 해소로 실패 0).
+- 릴리스 방식: `v15.16` 태그 → GitHub Actions 서명 빌드·릴리즈 게시·`updates/latest.json` 갱신.
+
 ## 2026-12-06: 사이트 실측 검증 + new.land VL 이름 조회 수정 (미배포)
 
 - 전수 실측: live-smoke 10프로브 전부 `[ok]`, 로그 `logs/live-smoke-2026-12-06.json`.

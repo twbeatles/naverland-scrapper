@@ -9,6 +9,7 @@ from src.core.managers_parts.schedule_defaults import (
 )
 from src.core.managers_parts.schedule_normalize import (
     _clamp_int,
+    _normalize_schedule_conditions,
     _normalize_schedule_config,
 )
 
@@ -29,11 +30,17 @@ def _sanitize_settings_payload(value: Any) -> dict[str, Any]:
         if key == "schedule_config":
             sanitized[key] = _normalize_schedule_config(raw)
             continue
+        if key == "schedule_conditions":
+            sanitized[key] = _normalize_schedule_conditions(raw)
+            continue
         sanitized[key] = raw
 
     sanitized.pop("result_tab_mode", None)
     sanitized["schedule_config"] = _normalize_schedule_config(
         sanitized.get("schedule_config")
+    )
+    sanitized["schedule_conditions"] = _normalize_schedule_conditions(
+        sanitized.get("schedule_conditions")
     )
 
     sanitized["include_pre_sale_rights"] = bool(

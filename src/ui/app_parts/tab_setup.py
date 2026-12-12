@@ -383,6 +383,62 @@ class AppTabSetupMixin:
         geo_layout.addLayout(asset_row, 4, 1, 1, 3)
         form.addWidget(self.schedule_geo_widget, 4, 0, 1, 3)
 
+        form.addWidget(_label("수집 조건"), 5, 0)
+        self.schedule_filter_policy_combo = QComboBox()
+        self.schedule_filter_policy_combo.addItem(
+            "수동 화면 조건 그대로 사용 (기존 방식)", "manual"
+        )
+        self.schedule_filter_policy_combo.addItem("예약 전용 조건 사용", "explicit")
+        self.schedule_filter_policy_combo.setMinimumWidth(240)
+        self.schedule_filter_policy_combo.setToolTip(
+            "기존 방식: 실행할 때 수동 화면의 거래·필터를 그대로 씁니다.\n"
+            "예약 전용: 여기에 저장한 거래·필터로 밤에도 같은 조건으로 수집합니다."
+        )
+        form.addWidget(self.schedule_filter_policy_combo, 5, 1)
+
+        self.schedule_explicit_panel = QWidget()
+        explicit_layout = QVBoxLayout(self.schedule_explicit_panel)
+        explicit_layout.setContentsMargins(0, 0, 0, 0)
+        explicit_layout.setSpacing(_XS)
+        trade_row = QHBoxLayout()
+        trade_row.setSpacing(_SM)
+        self.schedule_trade_trade = QCheckBox("매매")
+        self.schedule_trade_jeonse = QCheckBox("전세")
+        self.schedule_trade_monthly = QCheckBox("월세")
+        self.schedule_trade_trade.setChecked(True)
+        self.schedule_trade_jeonse.setChecked(True)
+        trade_row.addWidget(self.schedule_trade_trade)
+        trade_row.addWidget(self.schedule_trade_jeonse)
+        trade_row.addWidget(self.schedule_trade_monthly)
+        trade_row.addStretch()
+        explicit_layout.addLayout(trade_row)
+        self.btn_schedule_conditions_copy = QPushButton(
+            "수동 화면의 조건 가져오기"
+        )
+        self.btn_schedule_conditions_copy.setObjectName("secondaryBtn")
+        self.btn_schedule_conditions_copy.setToolTip(
+            "지금 모드(묶음/지도)의 수동 화면에 정해 둔 거래·필터를 예약 조건으로 복사합니다."
+        )
+        self.btn_schedule_conditions_copy.clicked.connect(
+            self._copy_manual_conditions_to_schedule
+        )
+        explicit_layout.addWidget(self.btn_schedule_conditions_copy)
+        form.addWidget(self.schedule_explicit_panel, 6, 0, 1, 3)
+
+        self.schedule_conditions_summary = QLabel("")
+        self.schedule_conditions_summary.setObjectName("hintLabel")
+        self.schedule_conditions_summary.setWordWrap(True)
+        form.addWidget(self.schedule_conditions_summary, 7, 0, 1, 3)
+
+        self.schedule_legacy_notice = QLabel(
+            "기존 예약은 실행할 때 수동 화면의 거래·필터 값을 그대로 씁니다. "
+            "수동 조건을 바꾸면 밤 수집 결과도 바뀝니다. 같은 조건을 고정하려면 "
+            "「예약 전용 조건」을 고르세요."
+        )
+        self.schedule_legacy_notice.setObjectName("hintLabel")
+        self.schedule_legacy_notice.setWordWrap(True)
+        form.addWidget(self.schedule_legacy_notice, 8, 0, 1, 3)
+
         layout.addWidget(sg)
 
         self.schedule_empty_label = QLabel(
@@ -418,6 +474,12 @@ class AppTabSetupMixin:
         self.schedule_geo_dwell.valueChanged.connect(self._save_schedule_config)
         self.schedule_geo_asset_apt.toggled.connect(self._save_schedule_config)
         self.schedule_geo_asset_vl.toggled.connect(self._save_schedule_config)
+        self.schedule_filter_policy_combo.currentIndexChanged.connect(
+            self._on_schedule_policy_changed
+        )
+        self.schedule_trade_trade.toggled.connect(self._save_schedule_config)
+        self.schedule_trade_jeonse.toggled.connect(self._save_schedule_config)
+        self.schedule_trade_monthly.toggled.connect(self._save_schedule_config)
 
     def _copy_geo_tab_to_schedule(self: Any):
         """「지도로 찾기」에서 정한 위치·범위를 예약 설정으로 한 번에 옮긴다."""
@@ -513,6 +575,43 @@ class AppTabSetupMixin:
         self.history_table.setToolTip("두 번 누르면 그 단지의 「시세 흐름」을 엽니다.")
         self.history_table.cellDoubleClicked.connect(self._open_stats_from_history_row)
         layout.addWidget(self.history_table, 1)
+
+        layout.addWidget(
+            build_page_header(
+                "실행 기록",
+                "수동·예약 실행마다 시작·종료, 대상과 매물 수, 통계 갱신 여부를 보여 줍니다.",
+            )
+        )
+        self.run_history_table = QTableWidget()
+        self.run_history_table.setColumnCount(8)
+        self.run_history_table.setHorizontalHeaderLabels(
+            [
+                "시작",
+                "출처",
+                "방식",
+                "상태",
+                "대상",
+                "매물 수",
+                "통계",
+                "사유",
+            ]
+        )
+        run_header = self.run_history_table.horizontalHeader()
+        if run_header is not None:
+            run_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.run_history_table.setAlternatingRowColors(True)
+        self.run_history_table.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        self.run_history_table.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.run_history_table.setToolTip(
+            "「종료 미확인」은 앱이 끝나기 전 실행이 끝나지 않은 기록입니다. "
+            "행을 두 번 누르면 연결된 수집 기록 건수를 보여 줍니다."
+        )
+        self.run_history_table.cellDoubleClicked.connect(self._open_run_history_detail)
+        layout.addWidget(self.run_history_table, 1)
 
         self.history_empty_label = EmptyStateWidget(
             icon="HISTORY",

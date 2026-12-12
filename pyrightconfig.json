@@ -17,7 +17,7 @@
     "logs",
     "pyright_report*.json"
   ],
-  "pythonVersion": "3.11",
+  "pythonVersion": "3.15",
   "pythonPlatform": "Windows",
   "typeCheckingMode": "standard",
   "useLibraryCodeForTypes": true,

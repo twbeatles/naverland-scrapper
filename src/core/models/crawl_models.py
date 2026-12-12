@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import sys
 from dataclasses import dataclass, field
 from enum import Enum
 
-DATACLASS_KWARGS = {"slots": True} if sys.version_info >= (3, 10) else {}
+DATACLASS_KWARGS = {"slots": True}
 
 
 class CrawlMode(str, Enum):

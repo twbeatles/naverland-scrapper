@@ -56,7 +56,125 @@ class AppStatsScheduleStatsHistoryMixin:
             self.stats_complex_combo.currentIndex(), auto_trade=False
         )
 
+    def _open_run_history_detail(self: Any, row: int, _column: int) -> None:
+        """실행 기록 행을 두 번 누르면 연결된 수집 기록(단지별) 건수를 보여 준다."""
+        from PySide6.QtCore import Qt
+
+        table = getattr(self, "run_history_table", None)
+        if table is None:
+            return
+        try:
+            anchor = table.item(int(row), 0)
+            run_id = str(anchor.data(Qt.ItemDataRole.UserRole) or "") if anchor else ""
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            run_id = ""
+        if not run_id:
+            self.status_bar.showMessage("이 실행과 연결된 수집 기록이 없습니다.")
+            return
+        try:
+            linked = self.db.get_crawl_history_for_run(run_id, limit=1000)
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            linked = []
+        count = len(linked or [])
+        message = (
+            f"이 실행과 연결된 수집 기록 {count}건입니다. "
+            "「수집 기록」에서 단지를 두 번 누르면 시세 흐름을 엽니다."
+            if count
+            else "이 실행과 연결된 수집 기록이 없습니다."
+        )
+        self.status_bar.showMessage(message)
+        show_toast = getattr(self, "show_toast", None)
+        if callable(show_toast):
+            try:
+                show_toast(message, toast_type="info")
+            except (AttributeError, RuntimeError, TypeError, ValueError):
+                pass
+
+    def _load_run_history(self: Any):
+        """E5: 실행 단위 기록(수동·예약 공통). running은 종료 미확인으로 보여 준다."""
+        from PySide6.QtCore import Qt
+
+        table = getattr(self, "run_history_table", None)
+        if table is None:
+            return
+        source_labels = {"manual": "수동", "scheduled": "예약"}
+        mode_labels = {"complex": "묶음", "geo_sweep": "지도"}
+        status_labels = {
+            "running": "종료 미확인",
+            "success": "성공",
+            "partial": "부분 성공",
+            "stopped": "중단",
+            "failed": "실패",
+        }
+        table.blockSignals(True)
+        table.setUpdatesEnabled(False)
+        prev_sorting = table.isSortingEnabled()
+        table.setSortingEnabled(False)
+        try:
+            table.setRowCount(0)
+            runs = self.db.get_collection_runs(limit=100)
+            table.setRowCount(len(runs))
+            for row_idx, run in enumerate(runs):
+                if not isinstance(run, dict):
+                    continue
+                status = str(run.get("status", "running") or "running")
+                reason = str(run.get("block_reason", "") or "")
+                note = str(run.get("note", "") or "")
+                if status == "running":
+                    reason = reason or "이전 실행이 끝나기 전 앱이 닫혔습니다."
+                cause = " / ".join(part for part in (reason, note) if part)
+                anchor = QTableWidgetItem(str(run.get("started_at", "") or ""))
+                try:
+                    anchor.setData(
+                        Qt.ItemDataRole.UserRole, str(run.get("run_id", "") or "")
+                    )
+                except (AttributeError, RuntimeError, TypeError, ValueError):
+                    pass
+                table.setItem(row_idx, 0, anchor)
+                table.setItem(
+                    row_idx,
+                    1,
+                    QTableWidgetItem(
+                        source_labels.get(
+                            str(run.get("source", "") or ""),
+                            str(run.get("source", "") or ""),
+                        )
+                    ),
+                )
+                table.setItem(
+                    row_idx,
+                    2,
+                    QTableWidgetItem(
+                        mode_labels.get(
+                            str(run.get("mode", "") or ""),
+                            str(run.get("mode", "") or ""),
+                        )
+                    ),
+                )
+                table.setItem(
+                    row_idx, 3, QTableWidgetItem(status_labels.get(status, status))
+                )
+                table.setItem(
+                    row_idx, 4, QTableWidgetItem(str(run.get("target_desc", "") or ""))
+                )
+                table.setItem(
+                    row_idx, 5, QTableWidgetItem(str(int(run.get("item_count", 0) or 0)))
+                )
+                table.setItem(
+                    row_idx,
+                    6,
+                    QTableWidgetItem(
+                        "갱신" if bool(run.get("stats_updated", False)) else "유지"
+                    ),
+                )
+                table.setItem(row_idx, 7, QTableWidgetItem(cause))
+        finally:
+            table.blockSignals(False)
+            table.setUpdatesEnabled(True)
+            table.setSortingEnabled(prev_sorting)
+
     def _load_history(self: Any):
+        self._load_run_history()
         self.history_table.blockSignals(True)
         self.history_table.setUpdatesEnabled(False)
         prev_sorting = self.history_table.isSortingEnabled()

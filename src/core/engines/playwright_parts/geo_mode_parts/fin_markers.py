@@ -91,19 +91,96 @@ class PlaywrightGeoFinMarkerMixin:
             added += self._ingest_normalized_markers(
                 discovered, parsed["markers"], asset_type=asset_type
             )
-            if not parsed["has_next"] or not parsed["last_info"]:
+            if not parsed["has_next"]:
+                return True, added
+            if not parsed["last_info"]:
+                stats["geo_fin_cursor_missing_count"] = (
+                    int(stats.get("geo_fin_cursor_missing_count", 0)) + 1
+                )
+                self._record_geo_truncated_scope(
+                    asset_type=asset_type,
+                    trade_type=trade_type,
+                    lat=lat,
+                    lon=lon,
+                    zoom=zoom,
+                    reason="fin_cursor_missing",
+                )
+                try:
+                    self.thread._mark_geo_incomplete(
+                        "fin_cursor_missing", f"{asset_type}/{trade_type}"
+                    )
+                except (AttributeError, RuntimeError, TypeError, ValueError):
+                    pass
+                self.thread.log(
+                    f"   {asset_type}/{trade_type}: 다음 단지를 더 달라고 했는데 "
+                    "이어지는 정보가 없어 여기서 멈췄습니다. 찾은 단지는 그대로 둡니다.",
+                    30,
+                )
                 return True, added
             last_info = parsed["last_info"]
             seed = parsed["seed"] or seed
         stats["geo_fin_page_cap_count"] = (
             int(stats.get("geo_fin_page_cap_count", 0)) + 1
         )
+        self._record_geo_truncated_scope(
+            asset_type=asset_type,
+            trade_type=trade_type,
+            lat=lat,
+            lon=lon,
+            zoom=zoom,
+            reason="fin_page_cap",
+        )
+        try:
+            self.thread._mark_geo_incomplete(
+                "fin_page_cap", f"{asset_type}/{trade_type}"
+            )
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            pass
         self.thread.log(
             f"   {asset_type}/{trade_type}: 한 구역의 단지가 많아 매물 많은 순 상위 "
-            f"{int(self.FIN_GEO_MAX_PAGES) * 30}곳까지만 찾았습니다. 줌을 높이면 더 세밀하게 찾습니다.",
-            20,
+            f"{int(self.FIN_GEO_MAX_PAGES) * 30}곳까지만 찾았습니다. 줌을 높이면 더 세밀하게 찾습니다. "
+            "잘린 범위는 부분 탐색으로 표시하고 기존 통계는 그대로 둡니다.",
+            30,
         )
         return True, added
+
+    def _record_geo_truncated_scope(
+        self,
+        *,
+        asset_type: str,
+        trade_type: str,
+        lat: float,
+        lon: float,
+        zoom: int,
+        reason: str,
+    ) -> None:
+        """잘려서 못 본 구역의 범위를 stats에 남긴다(표시·진단용, 원본 보관 아님)."""
+        try:
+            stats = self.thread.stats
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            return
+        scopes = stats.get("geo_truncated_scopes")
+        if not isinstance(scopes, list):
+            scopes = []
+            stats["geo_truncated_scopes"] = scopes
+        try:
+            scopes.append(
+                {
+                    "asset_type": str(asset_type or ""),
+                    "trade_type": str(trade_type or ""),
+                    "lat": float(lat),
+                    "lon": float(lon),
+                    "zoom": int(zoom),
+                    "reason": str(reason or ""),
+                }
+            )
+        except (TypeError, ValueError):
+            return
+        # 진단이 끝없이 커지지 않게 최근 범위만 남긴다.
+        try:
+            del scopes[:-20]
+        except (TypeError, ValueError, AttributeError):
+            pass
 
     async def _scan_geo_asset_type_fin(
         self,

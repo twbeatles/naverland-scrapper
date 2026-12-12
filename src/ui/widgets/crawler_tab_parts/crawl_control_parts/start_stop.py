@@ -255,6 +255,9 @@ class CrawlerTabStartStopMixin:
             ),
             **collection_runtime_kwargs(settings),
         )
+        self._record_run_started(
+            "complex", trade_types, f"단지 {len(target_list)}곳"
+        )
         self.crawler_thread.log_signal.connect(self.append_log)
         self.crawler_thread.progress_signal.connect(
             self.progress_widget.update_progress
@@ -275,6 +278,12 @@ class CrawlerTabStartStopMixin:
             self.btn_stop.setEnabled(False)
             self._set_inputs_locked(False)
             self.append_log(f"수집을 시작하지 못했습니다: {exc}", 40)
+            self._record_run_finished(
+                status="failed",
+                item_count=0,
+                stats_updated=False,
+                note=f"수집을 시작하지 못했습니다: {exc}",
+            )
             return False
 
         self._update_result_empty_state()
@@ -347,6 +356,12 @@ class CrawlerTabStartStopMixin:
             waiter = getattr(self, "_wait_for_snapshot_worker", None)
             if callable(waiter):
                 waiter()
+        except Exception:
+            pass
+        try:
+            export_waiter = getattr(self, "_wait_for_export_worker", None)
+            if callable(export_waiter):
+                export_waiter()
         except Exception:
             pass
         thread = self.crawler_thread

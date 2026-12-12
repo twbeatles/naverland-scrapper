@@ -5,7 +5,7 @@
 # Usage:
 #   powershell -File scripts/setup_build_env.ps1            # 없으면 생성, 있으면 요구 패키지만 동기화
 #   powershell -File scripts/setup_build_env.ps1 -Recreate  # 처음부터 다시 만들기
-#   powershell -File scripts/setup_build_env.ps1 -Python 3.14
+#   powershell -File scripts/setup_build_env.ps1 -Python 3.15
 param(
   [switch]$Recreate,
   [string]$Python = ""

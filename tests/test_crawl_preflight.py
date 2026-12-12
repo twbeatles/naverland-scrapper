@@ -147,6 +147,22 @@ class TestCrawlPreflight(unittest.TestCase):
         self.assertFalse(tab.run_summary.isHidden())
         self.assertIn("중지", tab.lbl_run_summary.text())
 
+    def test_empty_run_does_not_report_stats_updated(self):
+        # ISSUE-002: 항목도 대상도 없으면 저장이 조기 반환되므로 「갱신」으로 남기면 안 된다.
+        tab = self.tab
+        tab.crawler_thread = None
+        tab._stop_requested = False
+        tab._record_run_started("complex", ["매매"], "단지 0곳")
+
+        with patch("src.ui.widgets.crawler_tab.QApplication.beep"):
+            tab._on_crawl_finished([])
+
+        runs = self.db.get_collection_runs()
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["status"], "success")
+        self.assertEqual(runs[0]["item_count"], 0)
+        self.assertFalse(runs[0]["stats_updated"])
+
     def test_run_summary_texts(self):
         tab = self.tab
         head, notes = tab._run_summary_texts(

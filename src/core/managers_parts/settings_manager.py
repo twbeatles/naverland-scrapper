@@ -9,7 +9,10 @@ from src.core.managers_parts.schedule_defaults import (
     DEFAULT_SETTINGS,
     DEPRECATED_SETTINGS_KEYS,
 )
-from src.core.managers_parts.schedule_normalize import _normalize_schedule_config
+from src.core.managers_parts.schedule_normalize import (
+    _normalize_schedule_conditions,
+    _normalize_schedule_config,
+)
 from src.core.managers_parts.settings_sanitize import _sanitize_settings_payload
 from src.utils import paths as paths_util
 from src.utils.json_store import atomic_write_json, load_json_with_recovery
@@ -124,6 +127,10 @@ class SettingsManager:
             self._settings[key] = _normalize_schedule_config(value)
             self._save()
             return
+        if key == "schedule_conditions":
+            self._settings[key] = _normalize_schedule_conditions(value)
+            self._save()
+            return
         self._settings[key] = value
         self._save()
 
@@ -134,6 +141,10 @@ class SettingsManager:
         if "schedule_config" in payload:
             payload["schedule_config"] = _normalize_schedule_config(
                 payload["schedule_config"]
+            )
+        if "schedule_conditions" in payload:
+            payload["schedule_conditions"] = _normalize_schedule_conditions(
+                payload["schedule_conditions"]
             )
         self._settings.update(payload)
         self._settings.pop("result_tab_mode", None)

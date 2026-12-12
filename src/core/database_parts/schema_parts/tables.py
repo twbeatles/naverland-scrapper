@@ -63,6 +63,20 @@ class ComplexDatabaseSchemaTableMixin:
                 run_status TEXT DEFAULT 'success',
                 crawled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )""")
+            # E5: 실행 단위 결과(수동·예약 공통). 단지 행이 없어도 실행 1건은 남긴다.
+            c.execute("""CREATE TABLE IF NOT EXISTS collection_runs (
+                run_id TEXT PRIMARY KEY,
+                started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                finished_at TIMESTAMP,
+                source TEXT DEFAULT 'manual',
+                mode TEXT DEFAULT 'complex',
+                status TEXT DEFAULT 'running',
+                target_desc TEXT DEFAULT '',
+                item_count INTEGER DEFAULT 0,
+                stats_updated INTEGER DEFAULT 0,
+                block_reason TEXT DEFAULT '',
+                note TEXT DEFAULT ''
+            )""")
             c.execute("""CREATE TABLE IF NOT EXISTS price_snapshots (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 complex_id TEXT,

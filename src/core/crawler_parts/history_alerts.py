@@ -110,6 +110,16 @@ class CrawlerHistoryAlertsMixin:
                     self.stats.get("history_save_failed", False)
                 ),
                 "invalid_row_count": int(self.stats.get("invalid_row_count", 0)),
+                "geo_truncated_scope_count": len(
+                    self.stats.get("geo_truncated_scopes", []) or []
+                )
+                if isinstance(self.stats.get("geo_truncated_scopes", []), list)
+                else 0,
+                "geo_truncated_scopes": list(
+                    (self.stats.get("geo_truncated_scopes", []) or [])[-20:]
+                )
+                if isinstance(self.stats.get("geo_truncated_scopes", []), list)
+                else [],
                 "results": [
                     r
                     for r in self.stats.get("collection_results", [])

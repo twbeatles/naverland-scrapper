@@ -88,6 +88,23 @@ DEFAULT_SETTINGS = {
             "asset_types": ["APT", "VL"],
         },
     },
+    # 예약 전용 수집 조건(E4). 키가 없으면 기존 방식(수동 화면 값 사용)이다.
+    "schedule_conditions": {
+        "policy": "manual",
+        "trade_types": None,
+        "area_filter": {"enabled": False, "min": 0, "max": 0},
+        "price_filter": {
+            "enabled": False,
+            "매매": {"min": 0, "max": 0},
+            "전세": {"min": 0, "max": 0},
+            "월세": {
+                "deposit_min": 0,
+                "deposit_max": 0,
+                "rent_min": 0,
+                "rent_max": 0,
+            },
+        },
+    },
 }
 
 DEPRECATED_SETTINGS_KEYS = {"result_tab_mode"}

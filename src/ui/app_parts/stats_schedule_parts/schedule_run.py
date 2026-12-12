@@ -87,19 +87,224 @@ class AppStatsScheduleRunMixin:
             }
         )
 
-    @staticmethod
-    def _scheduled_trade_types_selected(tab: Any) -> bool:
-        """예약 시작 전 거래 종류가 하나라도 골라졌는지 확인한다(무인 팝업 방지)."""
-        for name in ("check_trade", "check_jeonse", "check_monthly"):
+    # 예약 조건 컨트롤 이름(두 수집 탭 공통).
+    _SCHEDULE_CONDITION_CHECKBOXES = (
+        "check_trade",
+        "check_jeonse",
+        "check_monthly",
+        "check_area_filter",
+        "check_price_filter",
+    )
+    _SCHEDULE_CONDITION_SPINS = (
+        "spin_area_min",
+        "spin_area_max",
+        "spin_trade_min",
+        "spin_trade_max",
+        "spin_jeonse_min",
+        "spin_jeonse_max",
+        "spin_monthly_deposit_min",
+        "spin_monthly_deposit_max",
+        "spin_monthly_rent_min",
+        "spin_monthly_rent_max",
+    )
+
+    def _snapshot_tab_conditions(self: Any, tab: Any) -> dict:
+        """수동 화면의 거래·필터 값을 복사해 둔다(예약 실행 후 복원용)."""
+        snapshot: dict = {"checks": {}, "spins": {}}
+        for name in self._SCHEDULE_CONDITION_CHECKBOXES:
             box = getattr(tab, name, None)
-            if box is None:
+            try:
+                snapshot["checks"][name] = (
+                    bool(box.isChecked()) if box is not None else None
+                )
+            except (AttributeError, RuntimeError, TypeError):
+                snapshot["checks"][name] = None
+        for name in self._SCHEDULE_CONDITION_SPINS:
+            spin = getattr(tab, name, None)
+            try:
+                snapshot["spins"][name] = int(spin.value()) if spin is not None else None
+            except (AttributeError, RuntimeError, TypeError, ValueError):
+                snapshot["spins"][name] = None
+        return snapshot
+
+    def _apply_tab_conditions(
+        self: Any,
+        tab: Any,
+        trade_types,
+        area_filter: dict,
+        price_filter: dict,
+    ) -> None:
+        """예약 조건을 수동 화면 컨트롤에 올린다(스레드는 이 값을 복사해 쓴다)."""
+        trades = {str(trade or "") for trade in (trade_types or [])}
+        area = area_filter if isinstance(area_filter, dict) else {}
+        price = price_filter if isinstance(price_filter, dict) else {}
+        monthly = price.get("월세", {}) if isinstance(price.get("월세"), dict) else {}
+        sale = price.get("매매", {}) if isinstance(price.get("매매"), dict) else {}
+        jeonse = price.get("전세", {}) if isinstance(price.get("전세"), dict) else {}
+        values = {
+            "check_trade": "매매" in trades,
+            "check_jeonse": "전세" in trades,
+            "check_monthly": "월세" in trades,
+            "check_area_filter": bool(area.get("enabled", False)),
+            "spin_area_min": area.get("min", 0),
+            "spin_area_max": area.get("max", 0),
+            "check_price_filter": bool(price.get("enabled", False)),
+            "spin_trade_min": sale.get("min", 0),
+            "spin_trade_max": sale.get("max", 0),
+            "spin_jeonse_min": jeonse.get("min", 0),
+            "spin_jeonse_max": jeonse.get("max", 0),
+            "spin_monthly_deposit_min": monthly.get("deposit_min", 0),
+            "spin_monthly_deposit_max": monthly.get("deposit_max", 0),
+            "spin_monthly_rent_min": monthly.get("rent_min", 0),
+            "spin_monthly_rent_max": monthly.get("rent_max", 0),
+        }
+        blocked: list = []
+        for name in (
+            self._SCHEDULE_CONDITION_CHECKBOXES + self._SCHEDULE_CONDITION_SPINS
+        ):
+            widget = getattr(tab, name, None)
+            if widget is None:
                 continue
             try:
-                if bool(box.isChecked()):
-                    return True
+                widget.blockSignals(True)
+                blocked.append(widget)
             except (AttributeError, RuntimeError, TypeError):
                 continue
-        return False
+        try:
+            for name in self._SCHEDULE_CONDITION_CHECKBOXES:
+                widget = getattr(tab, name, None)
+                if widget is None or name not in values:
+                    continue
+                try:
+                    widget.setChecked(bool(values[name]))
+                except (AttributeError, RuntimeError, TypeError):
+                    continue
+            for name in self._SCHEDULE_CONDITION_SPINS:
+                widget = getattr(tab, name, None)
+                if widget is None or name not in values:
+                    continue
+                try:
+                    widget.setValue(int(values[name] or 0))
+                except (AttributeError, RuntimeError, TypeError, ValueError):
+                    continue
+        finally:
+            for widget in blocked:
+                try:
+                    widget.blockSignals(False)
+                except (AttributeError, RuntimeError, TypeError):
+                    continue
+
+    def _restore_tab_conditions(self: Any, tab: Any, snapshot: dict) -> None:
+        """예약 실행 전 수동 화면 값을 되돌린다."""
+        if not isinstance(snapshot, dict):
+            return
+        checks = snapshot.get("checks", {}) or {}
+        spins = snapshot.get("spins", {}) or {}
+        blocked: list = []
+        for name in (
+            self._SCHEDULE_CONDITION_CHECKBOXES + self._SCHEDULE_CONDITION_SPINS
+        ):
+            widget = getattr(tab, name, None)
+            if widget is None:
+                continue
+            try:
+                widget.blockSignals(True)
+                blocked.append(widget)
+            except (AttributeError, RuntimeError, TypeError):
+                continue
+        try:
+            for name, value in checks.items():
+                if value is None:
+                    continue
+                widget = getattr(tab, name, None)
+                if widget is None:
+                    continue
+                try:
+                    widget.setChecked(bool(value))
+                except (AttributeError, RuntimeError, TypeError):
+                    continue
+            for name, value in spins.items():
+                if value is None:
+                    continue
+                widget = getattr(tab, name, None)
+                if widget is None:
+                    continue
+                try:
+                    widget.setValue(int(value))
+                except (AttributeError, RuntimeError, TypeError, ValueError):
+                    continue
+        finally:
+            for widget in blocked:
+                try:
+                    widget.blockSignals(False)
+                except (AttributeError, RuntimeError, TypeError):
+                    continue
+            try:
+                refresh = getattr(tab, "_refresh_filter_feedback", None)
+                if callable(refresh):
+                    refresh()
+            except (AttributeError, RuntimeError, TypeError):
+                pass
+
+    def _resolve_scheduled_conditions(self: Any, tab: Any):
+        """예약 실행에 쓸 (거래, 면적필터, 가격필터, 전용여부)를 정한다.
+
+        예약 전용이면 저장된 조건을, 기존 방식이면 지금 수동 화면 값을 쓴다.
+        """
+        from src.core.managers_parts.schedule_normalize import (
+            _normalize_engine_area_filter,
+            _normalize_engine_price_filter,
+            _normalize_schedule_conditions,
+        )
+
+        conditions = _normalize_schedule_conditions(
+            settings.get("schedule_conditions", {}) or {}
+        )
+        if str(conditions.get("policy", "manual") or "manual") == "explicit":
+            return (
+                list(conditions.get("trade_types") or []),
+                conditions.get("area_filter", {}),
+                conditions.get("price_filter", {}),
+                True,
+            )
+        trades: list[str] = []
+        try:
+            if tab.check_trade.isChecked():
+                trades.append("매매")
+            if tab.check_jeonse.isChecked():
+                trades.append("전세")
+            if tab.check_monthly.isChecked():
+                trades.append("월세")
+            area = {
+                "enabled": bool(tab.check_area_filter.isChecked()),
+                "min": int(tab.spin_area_min.value()),
+                "max": int(tab.spin_area_max.value()),
+            }
+            price = {
+                "enabled": bool(tab.check_price_filter.isChecked()),
+                "매매": {
+                    "min": int(tab.spin_trade_min.value()),
+                    "max": int(tab.spin_trade_max.value()),
+                },
+                "전세": {
+                    "min": int(tab.spin_jeonse_min.value()),
+                    "max": int(tab.spin_jeonse_max.value()),
+                },
+                "월세": {
+                    "deposit_min": int(tab.spin_monthly_deposit_min.value()),
+                    "deposit_max": int(tab.spin_monthly_deposit_max.value()),
+                    "rent_min": int(tab.spin_monthly_rent_min.value()),
+                    "rent_max": int(tab.spin_monthly_rent_max.value()),
+                },
+            }
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            return [], {"enabled": False}, {"enabled": False}, False
+        return (
+            trades,
+            _normalize_engine_area_filter(area),
+            _normalize_engine_price_filter(price),
+            False,
+        )
 
     def _check_schedule(self: Any):
         if not self.check_schedule.isChecked():
@@ -188,7 +393,10 @@ class AppStatsScheduleRunMixin:
                     "예약 수집을 시작하지 못했습니다. 「예약 수집」에서 주택 종류를 하나 이상 선택해 주세요.",
                 )
                 return False
-            if not self._scheduled_trade_types_selected(self.geo_tab):
+            trade_types, area_filter, price_filter, _explicit = (
+                self._resolve_scheduled_conditions(self.geo_tab)
+            )
+            if not trade_types:
                 self._mark_schedule_slot_skipped(
                     config,
                     active_slot,
@@ -196,6 +404,28 @@ class AppStatsScheduleRunMixin:
                     "예약 수집을 시작하지 못했습니다. 거래 종류(매매·전세·월세)를 하나 이상 선택해 주세요.",
                 )
                 return False
+            from src.core.managers_parts.schedule_normalize import (
+                validate_schedule_conditions,
+            )
+
+            range_issues = validate_schedule_conditions(
+                {
+                    "policy": "explicit",
+                    "trade_types": trade_types,
+                    "area_filter": area_filter,
+                    "price_filter": price_filter,
+                }
+            )
+            if range_issues:
+                self._mark_schedule_slot_skipped(
+                    config,
+                    active_slot,
+                    "invalid_filter",
+                    "예약 수집을 시작하지 못했습니다. 예약 조건의 범위를 확인해 주세요: "
+                    + " ".join(range_issues),
+                )
+                return False
+            manual_snapshot = self._snapshot_tab_conditions(self.geo_tab)
             self.tabs.setCurrentWidget(self.geo_tab)
             self.geo_tab.apply_geo_profile(
                 lat=float(geo.get("lat", self.schedule_geo_lat.value())),
@@ -211,7 +441,20 @@ class AppStatsScheduleRunMixin:
                 asset_types=asset_types,
                 persist_last=False,
             )
-            if self.geo_tab.start_crawling():
+            self._apply_tab_conditions(
+                self.geo_tab, trade_types, area_filter, price_filter
+            )
+            try:
+                started = bool(self.geo_tab.start_crawling())
+            finally:
+                # 거래·필터만 수동 값으로 되돌린다. 지리 위치·범위는 기존처럼
+                # 예약 프로필을 그대로 둔다(스레드는 시작할 때 값을 복사한다).
+                self._restore_tab_conditions(self.geo_tab, manual_snapshot)
+            if started:
+                try:
+                    self.geo_tab._mark_current_run_scheduled(active_slot)
+                except (AttributeError, RuntimeError, TypeError):
+                    pass
                 self._mark_schedule_run_started(config, active_slot)
                 self.status_bar.showMessage("예약한 지도 범위 수집을 시작했습니다.")
                 return True
@@ -227,7 +470,41 @@ class AppStatsScheduleRunMixin:
             )
             return False
 
+        trade_types, area_filter, price_filter, _explicit = (
+            self._resolve_scheduled_conditions(self.crawler_tab)
+        )
+        if not trade_types:
+            self._mark_schedule_slot_skipped(
+                config,
+                active_slot,
+                "no_trade_type",
+                "예약 수집을 시작하지 못했습니다. 거래 종류(매매·전세·월세)를 하나 이상 선택해 주세요.",
+            )
+            return False
+        from src.core.managers_parts.schedule_normalize import (
+            validate_schedule_conditions,
+        )
+
+        range_issues = validate_schedule_conditions(
+            {
+                "policy": "explicit",
+                "trade_types": trade_types,
+                "area_filter": area_filter,
+                "price_filter": price_filter,
+            }
+        )
+        if range_issues:
+            self._mark_schedule_slot_skipped(
+                config,
+                active_slot,
+                "invalid_filter",
+                "예약 수집을 시작하지 못했습니다. 예약 조건의 범위를 확인해 주세요: "
+                + " ".join(range_issues),
+            )
+            return False
+
         previous_rows, previous_current_row = self._snapshot_crawler_tasks()
+        manual_conditions = self._snapshot_tab_conditions(self.crawler_tab)
         self.tabs.setCurrentWidget(self.crawler_tab)
         self.crawler_tab.clear_tasks()
         excluded_vl = 0
@@ -254,6 +531,7 @@ class AppStatsScheduleRunMixin:
             ui_logger.info(f"예약 작업 필터링: group={gid}, excluded_vl={excluded_vl}")
         if loaded_count <= 0:
             self._restore_crawler_tasks(previous_rows, previous_current_row)
+            self._restore_tab_conditions(self.crawler_tab, manual_conditions)
             self._mark_schedule_slot_skipped(
                 config,
                 active_slot,
@@ -261,18 +539,22 @@ class AppStatsScheduleRunMixin:
                 "예약 수집을 시작하지 못했습니다. 고른 묶음에 수집할 단지가 없습니다.",
             )
             return False
-        if not self._scheduled_trade_types_selected(self.crawler_tab):
+        self._apply_tab_conditions(
+            self.crawler_tab, trade_types, area_filter, price_filter
+        )
+        try:
+            started = bool(self.crawler_tab.start_crawling())
+        finally:
+            # 수동 대기 목록과 조건은 예약 대상과 무관하게 되돌린다.
+            # 스레드는 시작할 때 목록·조건을 복사하므로 바로 복원해도 된다.
             self._restore_crawler_tasks(previous_rows, previous_current_row)
-            self._mark_schedule_slot_skipped(
-                config,
-                active_slot,
-                "no_trade_type",
-                "예약 수집을 시작하지 못했습니다. 거래 종류(매매·전세·월세)를 하나 이상 선택해 주세요.",
-            )
-            return False
-        if self.crawler_tab.start_crawling():
+            self._restore_tab_conditions(self.crawler_tab, manual_conditions)
+        if started:
+            try:
+                self.crawler_tab._mark_current_run_scheduled(active_slot)
+            except (AttributeError, RuntimeError, TypeError):
+                pass
             self._mark_schedule_run_started(config, active_slot)
             self.status_bar.showMessage("예약한 단지 묶음 수집을 시작했습니다.")
             return True
-        self._restore_crawler_tasks(previous_rows, previous_current_row)
         return False

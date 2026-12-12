@@ -393,6 +393,9 @@ class CrawlerStateRuntimeMixin:
             "marker_switch_fail": "marker switch fail",
             "marker_drain_timeout": "marker drain timeout",
             "geo_scan_failure": "geo scan failure",
+            "fin_page_cap": "fin page cap (구역 상한 잘림)",
+            "fin_cursor_missing": "fin cursor missing (다음 커서 누락)",
+            "fin_marker_fail": "fin marker fail",
         }
         token = str(reason or "").strip().lower()
         return mapping.get(token, token or "unknown")

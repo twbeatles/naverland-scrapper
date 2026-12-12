@@ -7,20 +7,21 @@
 
 | 문서 | 용도 |
 |------|------|
-| [`NAVER_LAND_SURVEY_2026-11-25.md`](./NAVER_LAND_SURVEY_2026-11-25.md) | 최신 실측. fin/new/m 진입점·front-api 계약·UA·DOM 상태 확인 |
+| [`NAVER_LAND_SURVEY_2026-12-06.md`](./NAVER_LAND_SURVEY_2026-12-06.md) | 최신 실측. fin/new/m 진입점·front-api 계약·UA·DOM 상태 확인 |
 | [`FIN_LAND_MIGRATION_PLAN_2026-10-22.md`](./FIN_LAND_MIGRATION_PLAN_2026-10-22.md) | fin 전환 설계 원칙 (여전히 유효: 인페이지 fetch·묶음 펼침·폴백 순서) |
-| [`RELEASE_NOTES_v15.11.md`](./RELEASE_NOTES_v15.11.md) | 현 버전 릴리스 노트 |
+| [`RELEASE_NOTES_v15.16.md`](./RELEASE_NOTES_v15.16.md) | 현 버전 릴리스 노트 |
 | [`RELEASE_UPDATES.md`](./RELEASE_UPDATES.md) | 업데이터 관련 안내 |
 
 ## 이력 (읽기 전용, 수정 금지)
 
 | 문서 | 비고 |
 |------|------|
-| [`NAVER_LAND_SURVEY_2026-10-22.md`](./NAVER_LAND_SURVEY_2026-10-22.md) | fin 전환 당시 실측. 후속 확인은 11-25 문서 |
+| [`NAVER_LAND_SURVEY_2026-11-25.md`](./NAVER_LAND_SURVEY_2026-11-25.md) | 이전 실측. 최신 확인은 12-06 문서 |
+| [`NAVER_LAND_SURVEY_2026-10-22.md`](./NAVER_LAND_SURVEY_2026-10-22.md) | fin 전환 당시 실측. 후속 확인은 12-06 문서 |
 | [`NAVER_LAND_SURVEY_2026-08-12.md`](./NAVER_LAND_SURVEY_2026-08-12.md) | new.land 중심 시절 실측 |
 | [`NAVER_LAND_SURVEY_2026-08-04.md`](./NAVER_LAND_SURVEY_2026-08-04.md) | 최초 실측 |
 | [`AUDIT_FIXES_2026-10-18.md`](./AUDIT_FIXES_2026-10-18.md) | 감사 후속 조치 기록 |
-| [`RELEASE_NOTES_v15.7.md`](./RELEASE_NOTES_v15.7.md) 외 v15.8·v15.9·v15.10 | 과거 릴리스 노트 |
+| [`RELEASE_NOTES_v15.15.md`](./RELEASE_NOTES_v15.15.md) 외 v15.7·v15.8·v15.9·v15.10 | 과거 릴리스 노트 |
 
 루트 문서: `README.md`(사용 설명서), `update_history.md`(변경 이력 최신순),
 `PROJECT_AUDIT.md`(2026-10-19 시점 감사), `DESKTOP_UI_DESIGN_RULES.md`(UI 규칙).

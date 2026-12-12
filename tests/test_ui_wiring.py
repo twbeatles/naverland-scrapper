@@ -686,6 +686,8 @@ class TestUIWiring(unittest.TestCase):
         self._qt_app.processEvents()
 
     def test_scheduled_run_includes_vl_targets_in_playwright_complex_mode(self):
+        # E4: 예약은 묶음의 APT·VL을 모두 수집 대상으로 쓰되, 성공 뒤에도
+        # 수동 대기 목록을 그대로 둔다.
         from src.ui.app import RealEstateApp
 
         with patch(
@@ -696,6 +698,23 @@ class TestUIWiring(unittest.TestCase):
         app.schedule_group_combo.clear()
         app.schedule_group_combo.addItem("테스트그룹", 10)
         _force_complex_schedule_mode(app)
+        app.crawler_tab.clear_tasks()
+        app.crawler_tab.add_task("수동단지", "99999", "APT")
+
+        loaded = []
+
+        def _fake_start():
+            loaded.append(
+                [
+                    (
+                        app.crawler_tab.table_list.item(row, 0).text(),
+                        app.crawler_tab.table_list.item(row, 1).text(),
+                        app.crawler_tab.table_list.item(row, 2).text(),
+                    )
+                    for row in range(app.crawler_tab.table_list.rowCount())
+                ]
+            )
+            return True
 
         def _get_setting(key, default=None):
             if key == "crawl_engine":
@@ -712,17 +731,22 @@ class TestUIWiring(unittest.TestCase):
                 ],
             ),
             patch("src.core.managers.settings.get", side_effect=_get_setting),
-            patch.object(app.crawler_tab, "start_crawling") as mock_start,
+            patch.object(
+                app.crawler_tab, "start_crawling", side_effect=_fake_start
+            ) as mock_start,
         ):
             app._run_scheduled()
 
-        self.assertEqual(app.crawler_tab.table_list.rowCount(), 2)
-        self.assertEqual(_table_text(app.crawler_tab.table_list, 0, 1), "11111")
-        self.assertEqual(_table_text(app.crawler_tab.table_list, 0, 2), "APT")
-        self.assertEqual(_table_text(app.crawler_tab.table_list, 1, 1), "22222")
-        self.assertEqual(_table_text(app.crawler_tab.table_list, 1, 2), "VL")
+        # 시작할 때는 예약 묶음(APT+VL)이 모두 올라간다.
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(
+            sorted(cid for _, cid, _ in loaded[0]), ["11111", "22222"]
+        )
         self.assertNotIn("APT만 지원", app.crawler_tab.log_browser.toPlainText())
         mock_start.assert_called_once()
+        # 성공 뒤 수동 대기 목록은 예약 전 그대로다.
+        self.assertEqual(app.crawler_tab.table_list.rowCount(), 1)
+        self.assertEqual(_table_text(app.crawler_tab.table_list, 0, 1), "99999")
 
         if hasattr(app, "schedule_timer") and app.schedule_timer:
             app.schedule_timer.stop()

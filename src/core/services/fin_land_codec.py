@@ -226,7 +226,8 @@ def parse_fin_map_link(url: str) -> dict[str, Any]:
 # Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
 # Undo with:  fast-anything disable src.core.services.fin_land_codec.lz_decompress_from_uri
 def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
-    import os, sys
+    import os
+    import sys
     if os.environ.get("FAST_ANYTHING_DISABLE"):
         return None
     lib = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.fast/lib"))
@@ -245,7 +246,8 @@ del _fast_anything_load
 # Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
 # Undo with:  fast-anything disable src.core.services.fin_land_codec.decode_layer_stack
 def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
-    import os, sys
+    import os
+    import sys
     if os.environ.get("FAST_ANYTHING_DISABLE"):
         return None
     lib = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.fast/lib"))
@@ -264,7 +266,8 @@ del _fast_anything_load
 # Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
 # Undo with:  fast-anything disable src.core.services.fin_land_codec.parse_fin_map_link
 def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
-    import os, sys
+    import os
+    import sys
     if os.environ.get("FAST_ANYTHING_DISABLE"):
         return None
     lib = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.fast/lib"))

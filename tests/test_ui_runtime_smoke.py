@@ -248,9 +248,14 @@ class TestUIRuntimeSmoke(unittest.TestCase):
         self._qt_app.processEvents()
 
     def test_url_batch_dialog_unverified_defaults_unchecked(self):
+        from unittest.mock import MagicMock
+
         from PySide6.QtWidgets import QCheckBox
 
         from src.ui.dialogs.batch import URLBatchDialog
+
+        fallback = MagicMock()
+        fallback.fetch_complex_name.return_value = ""
 
         with (
             patch(
@@ -260,6 +265,12 @@ class TestUIRuntimeSmoke(unittest.TestCase):
             patch(
                 "src.ui.dialogs.batch.NaverURLParser.fetch_complex_name",
                 side_effect=["단지_11111", "검증단지"],
+            ),
+            # 1차 조회 뒤 도는 브라우저 폴백까지 막아야 결과가 고정된다.
+            # 모의하지 않으면 실제 조회가 타이밍에 따라 미확인 행을 확인됨으로 바꾼다.
+            patch(
+                "src.ui.dialogs.batch.NaverURLParser.create_article_browser_fallback",
+                return_value=fallback,
             ),
         ):
             dlg = URLBatchDialog()

@@ -1,186 +1,203 @@
-# Project Audit — naverland-scrapper
+# Project Audit — 추가 기능(E1·E2·E3·E4·E5·V1·E6) 집중 감사
 
-> 감사 일자: 2026-12-05 / 감사 범위: 기능 구현·런타임 안정성 / 코드 수정 없음(리포트만 작성).
-> 이전 감사 파일(`PROJECT_AUDIT.md`)이 같은 경로에 존재했으나, 이번 one-shot 감사를 위해 새로 작성했다.
-> 이전 감사 후속 조치 기록은 `docs/AUDIT_FIXES_2026-10-18.md`에 있으며, 본 리포트는 그 위에서 현재 코드를 재확인한 결과다.
+> 감사 일자: 2026-12-12 / 감사 범위: 직전 작업에서 추가한 기능과 그 연결점(기능 구현·런타임 안정성).
+> 제품 코드는 수정하지 않고 보고서만 작성했다.
+>
+> 조치 결과(2026-12-12, 같은 날 후속 작업): 아래 제안 전 항목을 구현했다.
+> ISSUE-001·ISSUE-002 수정 + 회귀 테스트, 실행↔이력 묶음 조회·연결 표시,
+> 잘린 범위 진단 JSON 기록, 예약 저장 실패 화면 복원, dead code 삭제,
+> invalid_filter 실행 경로·백업 왕복·검증 조합 테스트, E6 백그라운드 내보내기(진행률+취소+완료).
+> 본문 §4·§5·§7·§9의 해당 항목에 [조치됨]을 표기했다. 전체 회귀 결과는 §3 미확인 영역 해소 후 확정한다.
+> 이전 감사(`PROJECT_AUDIT.md` 12-05 1차, `PROJECT_AUDIT_02.md` 12-05 2차, `docs/AUDIT_FIXES_2026-10-18.md` 조치 기록)는 git 이력에 남아 있으며,
+> 이 문서는 그 위에 추가된 변경만을 감사한다. 구판과 같은 경로를 인용할 때는 이 파일이 새 기준이다.
 
 ## 1. Executive Summary
 
-* 프로젝트 전체 상태: 핵심 수집→판정→저장 경로에 이미 다층 보호(완전/부분 수집 구분, 관측 갱신-소멸 분리, 스냅샷 단일 트랜잭션, 백업/복원 롤백, 원자적 파일 쓰기)가 들어 있어 **안정화 단계**에 있다. 이전 감사 지적(부분 수집의 소멸 오판, 캐시 오염, 중단 실행의 통계 교체 등)은 코드와 회귀 테스트로 수정된 것을 확인했다.
-* 전체 위험도: **중간(Medium)**. 데이터 손상 경로로 이어지는 확정적 결함은 발견하지 못했다. 남은 것은 예약 실패 재시도 정책, 환경 변수 경로 검증, 특정 플랫폼 설치 핀 같은 **복구 가능하거나 조건부인 문제**다.
-* 가장 중요한 문제 3개:
-  1. [ISSUE-001](#issue-001-예약-실패-슬롯-미기록으로-catch-up-윈도우-내-반복-재시도) — 예약 시작 실패 시 슬롯이 기록되지 않아 10분 catch-up 윈도우 동안 매 틱 재시도한다(Medium/Likely).
-  2. [ISSUE-002](#issue-002-naverland_data_dir-미검증으로-잘못된-데이터-위치에-쓰기) — 환경 변수 값을 검증·정규화하지 않아 엉뚱한 위치에 DB/설정이 생길 수 있다(Medium/Likely).
-  3. [ISSUE-003](#issue-003-cryptography-핀-5002가-현재-검증-환경windows-arm64에-설치-불가) — 요구 하한이 이 머신에 설치되지 않아 `requirements.txt` 그대로 설치가 막힌다(Medium/Likely).
-* 데이터 손상/유실 가능성 여부: **현재 코드 경로상 직접적인 손상 가능성은 낮다.** 스냅샷 delete+insert 단일 트랜잭션, 복원 전 integrity_check·사전 백업·원자 교체, 내보내기 원자 교체, 설정/캐시 원자 쓰기+손상 복구를 각각 확인했다. 잔존 리스크는 잘못된 데이터 위치(ISSUE-002)나 설치 불가(ISSUE-003) 같은 **운영 측면**에 있다.
-* 가장 먼저 수정해야 할 영역: **예약 실행 정책**(`src/ui/app_parts/stats_schedule_parts/schedule_run.py`) — 실패 슬롯 기록/백오프를 먼저 정리하고, 다음으로 **경로 부트스트랩 검증**(`src/utils/paths.py`), 그 다음 **의존성 핀**(설치 가능성) 순이다.
+* 전체 상태: 추가된 7개 항목(E1·E2·E3·E4·E5·V1·E6 계측)은 각자 보호 장치(부분 표시, 빈 결과 무파일, 시그널 순서, 기존 예약 유지, 실패해도 수집 계속, 문서 정합)와
+  회귀 테스트(신규 5종 31건)를 갖추고 **안정 범위에 있다**.
+* 전체 위험도: **낮음(Low)**. 데이터 유실·파괴 경로, 심각한 보안 결함, 핵심 서비스 광범위 장애에 해당하는 문제를 찾지 못했다.
+* 중요한 문제(실제 존재하는 범위): **Low 2건**(E2 빈 ID 행의 순서 뒤섞임, E3/E5 무쓰기 실행의 통계-갱신 표시).
+  둘 다 좁은 조건에서만 발생하고 복구 가능하며 우회(재수집·재확인)가 된다.
+* 데이터 손상 가능성: **없음에 가깝다**. 모든 쓰기는 매개변수 SQL, `INSERT OR IGNORE`, `status='running'` 조건부 종료,
+  백업은 SQLite 온라인 백업(파일 전체 복사)이라 추가 테이블이 자동으로 따라간다. 복원은 필수 테이블 목록에 새 테이블이 없어
+  구 백업도 그대로 복원되고, 부족한 테이블은 열 때 `CREATE TABLE IF NOT EXISTS`로 생긴다(재현 테스트 통과).
+* 가장 먼저 볼 곳: E2 빈 ID 행 처리, E5 실행-이력 연결 소비 없음(관측 공백), E6 계측 초과에 따른 백그라운드 이전(Phase 4).
 
 ## 2. Project Understanding
 
-* 프로젝트 목적: 네이버 부동산(신규 `fin.land` + 구 `new.land`) 매물을 수집해 로컬 SQLite에 가격 이력을 쌓고, 변동 추적·예약 수집·Excel/CSV 내보내기를 제공하는 Windows 데스크톱 도구(PySide6 Fluent UI). 외부 서버 전송 없음(완전 로컬).
-* 주요 entrypoint
-  * `app_entry.py::main` — `bootstrap_runtime_paths()` → `--preflight` / `--live-smoke` / GUI(`src/main.py::gui_main`) 분기. `--apply-update`는 업데이트 헬퍼 진입점.
-  * GUI 루트: `src/ui/app.py`(믹스인 분해: `app_parts/` — lifecycle, db_maintenance, settings_preset, stats_schedule 등).
-  * 수집 탭: `src/ui/widgets/crawler_tab.py`(CrawlerTab) + `geo_crawler_tab.py`(GeoCrawlerTab 상속).
-* 핵심 모듈
-  * 수집 엔진: `src/core/crawler.py`(CrawlerThread=QThread) + `crawler_parts/`(state_runtime, history_alerts, selenium_flow, dom_scroll_parse) + `engines/playwright_parts/`(complex_mode: article_api/fin_api/response_capture/detail_enrichment, geo_mode, runtime) + `engines/selenium_engine.py`(보조).
-  * 계약/완전성: `src/core/services/collection_result.py`(`CollectionResult`, `result_is_complete`, `snapshot_block_reason`), `response_capture.py`, `article_api.py`.
-  * DB: `src/core/database.py`(ComplexDatabase, 믹스인 재바인딩) + `database_parts/`(pool, schema, crawl_snapshot_parts, backup_restore_ops, coercion/recovery).
-  * 설정/경로/캐시: `src/core/managers_parts/settings_manager.py`, `src/utils/paths.py`, `src/core/cache.py`, `src/utils/json_store.py`.
-  * 내보내기: `src/core/export.py`(DataExporter, 원자 교체+스프레드시트 살균).
-  * 예약: `src/ui/app_parts/stats_schedule_parts/schedule_run.py` + `schedule_config.py`.
-  * 업데이트: `src/utils/update_manifest.py`(Ed25519 검증) + `update_installer.py`(원자 교체+preflight+롤백).
-* 데이터 저장 방식: `data/complexes.db`(SQLite, WAL, busy_timeout 30s, 5커넥션 풀) + `settings.json`/`crawl_cache.json` 등 JSON. 날짜 기준은 DB `CURRENT_DATE`와 일치하는 **UTC**(KST 00:00–08:59는 전날). 예약 시각은 PC 로컬 wall clock.
-* 외부 의존성: Playwright(Chromium)+Selenium(보조)·PySide6-Fluent-Widgets·openpyxl·matplotlib·cryptography 등. 네트워크 상대는 네이버 부동산 API/페이지뿐, 키·인증 없음.
-* 핵심 실행 흐름
-  * 단지 수집: `CrawlerTab.start_crawling → CrawlLock.try_acquire → CrawlerThread → Playwright article API(fast-path)/fin API/상세 보강 → _process_raw_items(관측 갱신→필터→이력 풍부화) → _finalize_disappeared_articles → 스냅샷 단일 트랜잭션 → Result/오류 처리`.
-  * 예약 수집: `schedule_timer → _check_schedule(시간·catch-up·slot) → _run_scheduled(락 확인→작업 적재→start_crawling→_mark_schedule_run_started)`.
-  * DB 복원: `DB 백업 메뉴 → _shutdown_active_crawlers → pool.close_all(force_after_timeout=False) → integrity_check → 사전 백업 → os.replace 원자 교체 → 재검증/롤백`.
-  * 내보내기: `io_actions → DataExporter.export_* → _atomic_target(tmp 기록→os.replace) → 성공/실패 결과`.
-  * 업데이트: `매니페스트 서명 검증 → 크기·SHA256 스트리밍 검증 → 헬퍼 복사 → --apply-update(원자 교체→preflight→실패 시 롤백)`.
+* 목적: 네이버 부동산(`fin.land` + `new.land`) 매물을 모아 로컬 SQLite에 가격 이력을 쌓고, 변동 추적·예약 수집·Excel/CSV 내보내기를
+  주는 Windows 데스크톱 앱(PySide6 Fluent UI). 외부 전송 없음(완전 로컬).
+* 실행 흐름: `app_entry.py` → `src/main.py::gui_main` → `src/ui/app.py`(믹스인 분해) →
+  `CrawlerTab`/`GeoCrawlerTab`(수집 탭) → `CrawlerThread`(QThread, `src/core/crawler.py` + `crawler_parts/`) →
+  Playwright 엔진(`src/core/engines/playwright_parts/`, fin/new.land) 또는 보조 Selenium 엔진 →
+  `collection_result.py` 계약 판정 → 스냅샷·이력 DB 쓰기 → 결과 표·대시보드·수집 기록 표시.
+* 저장 방식: SQLite 단일 파일(`ComplexDatabase`, `database_parts/` 믹스인). 가격 스냅샷은 대상 교체(delete+insert) 단일 트랜잭션,
+  설정은 JSON(`SettingsManager`, 쓰기마다 전체 직렬화+fsync — 12-05 2차 감사의 PERF-001과 동일 구조, 이번 변경은 키 1개 추가로 그대로 둔다).
+* 외부 의존성: Playwright(브라우저 수집), Selenium(보조), openpyxl(엑셀), matplotlib(차트), plyer(알림), qfluentwidgets(UI).
+  이번 추가분은 네트워크·서브프로세스·신규 의존성을 전혀 쓰지 않는다.
+* 추가 기능의 연결점:
+  * E1 `fin_markers.py::_fetch_fin_bounded_complexes` → `_mark_geo_incomplete`(스레드 상태) → `scan.py` 저장 보호·`collection_result.snapshot_block_reason`
+    → `finish.py` 종료 문구 → `geo_crawler_tab.py` 진단 로그.
+  * E2 `io_actions.py::_visible_export_items` → `save_excel/csv/json` → `DataExporter`.
+  * E3 `finish.py::_on_crawl_finished` → `data_collected`(앱 공통 갱신) → `status_message`(최종) + `_record_run_finished`(E5).
+  * E4 `schedule_config.py`(수집·검증) + `tab_setup.py`(UI) + `schedule_normalize.py`(정규화) → `schedule_run.py`(실행 시 적용·복원).
+  * E5 `preflight.py`(시작·종료 기록) + `crawl_history_ops.py`(신규 메서드) + `stats_history.py`(표시).
+  * V1 `README.md`·`docs/README.md` 문구, E6 `scripts/perf_export.py` 계측.
 
 ## 3. Audit Coverage & Limitations
 
-* 실제 확인한 주요 모듈: `app_entry.py`, `crawler.py`+`crawler_parts`(state_runtime/history_alerts/selenium_flow), `playwright_parts`(article_api/fin_api/response_capture/runtime), `services/collection_result.py`, `database.py`+`database_parts`(pool/backup_restore/price_snapshot_write/query/coercion), `cache.py`, `export.py`, `paths.py`, `json_store.py`, `settings_manager.py`, `retry_handler.py`, `update_manifest.py`+`update_installer.py`, `crawl_lock.py`, `schedule_run.py`+`schedule_config.py`, `lifecycle_parts/shutdown.py`, `db_maintenance.py`, `crawl_control_parts`(start_stop/tasks/dialogs), `parser_parts/url_extract.py`, `requirements.txt`/CI/`conftest.py`.
-* CodeGraph로 분석한 호출 관계(인덱스가 v1.6.4로 낡았다는 경고를 받았고, `schedule_timer` 등 일부 심볼은 미인덱스였다):
-  1. `app_entry main entrypoint gui_main crawl flow crawler database export`
-  2. `CrawlerThread start stop shutdown_crawl crawl_lock schedule_timer reservation scheduler retry timeout`
-  3. `database backup restore transaction commit rollback backup_database ComplexDatabase paths NAVERLAND_DATA_DIR`
-  4. `export Excel CSV openpyxl DataExporter path traversal injection settings json_store`
-  5. `price snapshot disappearance partial collection ... scheduler reservation catch-up`
-  6. `RetryHandler timeout retry 429 rate limit ... update_installer apply_update subprocess shell`
-  7. `complex_id validation URL parsing article_id input validation add_task normalize XSS CSV formula sanitize`
-  8. `CATCHUP_WINDOW`(보완 검색) — `SCHEDULE_CATCHUP_WINDOW_MINUTES = 10` 확인.
-* 실행한 테스트(모두 이 세션에서 직접 실행, 격리 `conftest.py` 적용):
-  * `pytest tests/test_crawl_lock.py tests/test_retry_handler.py tests/test_export_module.py tests/test_managers_cache.py` → **32 passed**(1.19s).
-  * `pytest tests/test_collection_integrity.py tests/test_database_engine_extensions.py tests/test_audit_fixes.py` → **58 passed, 25 subtests passed**(7.44s).
-  * `NAVERLAND_DATA_DIR=$env:TEMP\naverland-audit-probe app_entry.py --preflight` → **exit 0**(pure Python fallback, rust_ports 0/4).
-  * `cryptography.__version__` → **46.0.3**(요구 `>=50.0.2` 미달, ISSUE-003 근거).
-* 확인하지 못한 환경/외부 서비스: 실제 네이버 사이트 대상 수집·대량 크롤링·차단(429) 실측, `--live-smoke`, 패키징 EXE(PyInstaller) 동작, Windows x64/Linux/macOS 실기, 장시간 예약 대기·절전/재부팅 복구, 동시성 장시간 부하.
-* CodeGraph·분석상의 한계: 인덱스 구버전 경고로 일부 관계가 누락될 수 있어 핵심 경로는 `read_file`·`search`로 재확인했다. `mcp__rea` 등 바이너리 분석 도구는 소스 감사에 사용하지 않았다.
+* 확인한 모듈: 위 연결점 전체(소스 직접 열람), 관련 기존 모듈(`scan.py`, `collection_result.py`, `cards.py`, `card_sync.py`,
+  `table_rows.py`, `filters_search.py`, `start_stop.py`, `geo_crawler_tab.py` 수집 시작부, `backup_restore_ops.py`,
+  `settings_manager.py`·`settings_sanitize.py`, `managers.py`, `tables.py`).
+* 분석 도구: CodeGraph MCP는 이 세션의 도구 목록에 없어 사용하지 못했다(대체: `muse.search` + 파일 직접 열람 +
+  재현 프로브 + 테스트 실행). `ruff`(변경 파일 전부 통과), `pyright`(0건), `compileall`(통과).
+* 수행한 테스트: 신규 5종 31건 전부 통과, 전체 회귀 `657 passed, 1 failed, 1 skipped`(실패 1건은 변경 전 원본에서도
+  똑같이 실패하는 기존 불안정 테스트 `test_url_batch_dialog_unverified_defaults_unchecked` — 회귀 아님),
+  E2 빈 URL 경계 프로브(불일치 재현), E1·E4·E5 기존/신규 테스트 교차 확인, 백업 방식 코드 확인 + E5 레거시 DB 마이그레이션 테스트.
+* 미확인 영역: 실제 네트워크 수집(외부 호출 금지 원칙 준수), 밤샘 예약 실운전, Python 3.11 실행(기기에 없음),
+  Qt 대화형 내보내기 손동작, 5만 건 초과·장시간 실행.
+  (2026-12-12 갱신: v15.16에서 Python 3.15를 단일 기준으로 못박았다. 3.11 실행 검증 대신 3.15 선언으로 정리했다.
+  3.11 지원이 필요하면 별도 검증 뒤 문서를 되돌린다.)
 
-## 4. High-Risk Issues
+## 4. Findings
 
-> 본 절에는 코드 근거가 강하거나 직접 확인한 항목만 둔다. 반증된 가설(재시도 경로 취소 불가 의심→`cancel_checker=self._should_stop` 전달 확인으로 기각, 백업 중 크롤 쓰기→SQLite 온라인 백업 일관성으로 기각, SQL 인자화→`database_parts`에 f-string SQL 없음으로 기각, 로그 전화번호 유출→해당 패턴 없음으로 기각)은 제외한다.
+### [ISSUE-001] 빈 ID 행이 섞이면 보이는 목록과 다른 항목이 저장될 수 있다 — [조치됨]
 
-### ISSUE-001 예약 실패 슬롯 미기록으로 catch-up 윈도우 내 반복 재시도
+* 위치: `src/ui/widgets/crawler_tab_parts/io_actions.py:64` `_visible_export_items` (URL 빈 문자열 큐)
+* 심각도 및 우선순위: **Low** / 수정 우선순위 2위
+* 신뢰도: **Confirmed** — 아래 실행 경로를 headless 프로브로 재현했다(출력 `exported: ['A']`, 보이는 행은 B).
+* 문제 및 발생 조건: 매물 ID가 비어 URL이 ""인 행이 2개 이상이고, 정렬·검색으로 화면 순서가 바뀌거나 일부가 숨겨진 뒤
+  보이는 목록을 저장하면, 순서 기반 매칭(`lookup[""]` 큐에서 앞에서부터 꺼냄)이 화면의 특정 행이 아니라
+  원본 앞쪽 항목을 꺼낸다. 재현 입력: 원본 `[A, B]`(둘 다 빈 URL) + 화면 순서 `[B행, A행]` + A행 숨김 →
+  보이는 행은 B인데 저장되는 것은 A.
+* 실제 영향: 저장 파일의 집합은 맞지만(같은 multiset) 행-항목 대응이 어긋날 수 있다. 빈 ID 행 자체가 드물고
+  정렬·숨김·저장이 겹쳐야 하므로 실무 노출은 낮다. URL이 있는 행(정상 경로)은 키 매칭이라 영향이 없다.
+* 코드·테스트 근거: 큐 구성 `lookup.setdefault(str(url or ""), [])` + `matched.pop(0)`; 매칭 실패 행은 건너뜀(올바름)이나
+  빈 URL 행끼리는 구분자가 없어 순서에만 의존한다. 신규 `tests/test_visible_export.py` 6건은 빈 URL 순서 매칭·전체 숨김·
+  중복 URL·카드 모드를 고정했으나, 숨김+빈 URL 조합은 다루지 않는다.
+* 반증 검토 및 보호 장치: URL 있는 중복 행은 같은 매물(키가 단지·매물 ID에서 파생)이라 꺼내는 순서가 바뀌어도 같은 항목이다.
+  상위 호출자(`_export_items_for_scope("raw")`)는 원본 그대로라 영향이 없다. 프레임워크·DB 차원의 보호 장치는 해당 없고,
+  순수 UI-내보내기 로직 문제다.
+* 호출 관계 및 영향 범위: `save_excel/save_csv/save_json` → `_export_items_for_scope("visible")` → 본 함수.
+  DB·수집·예약에는 닿지 않는다.
+* 권장 수정 방향: 빈 URL 행에는 순서 큐 대신 행 페이로드(`_row_payload_cache`)를 쓰거나, 빈 URL 행이 2개 이상이면
+  저장 전에 "일부 행을 구분할 수 없어 화면 순서대로 저장합니다" 수준의 안내를 남긴다. 전자가 정확하고 후자가 싸다.
+* 조치 내용: URL 행은 URL 키, 빈 URL 행은 화면 표시 6종(단지명·거래유형·자산유형·층/방향·타입/특징·수집시각) 지문으로
+  맞추게 바꿨다(`io_actions.py` `_export_identity_key_for_item/_for_row`). 정렬·숨김에 흔들리지 않고 수집 데이터는
+  저장 시점의 최신 값을 그대로 쓴다(행 스냅샷을 저장하지 않아 즐겨찾기 현행성이 유지된다).
+* 회귀 테스트: 입력 `원본 [A(""), B("")]` + 화면 `[B행, A행]` + A행 숨김 → 기대 출력 `[B]`.
+  수정 전 코드는 `[A]`를 내보내 실패했다(위 프로브와 동일 조건). `tests/test_visible_export.py` 8건 통과.
 
-* **위치:** `src/ui/app_parts/stats_schedule_parts/schedule_run.py` :: `_check_schedule`, `_run_scheduled` / `src/ui/app_parts/stats_schedule_parts/schedule_config.py` :: `_remember_schedule_skip` / `src/ui/app_parts/stats_schedule.py:44`(`SCHEDULE_CATCHUP_WINDOW_MINUTES = 10`)
-* **우선순위:** Medium / **신뢰도:** Likely
-* **문제:** `_run_scheduled`의 실패 경로(busy·주택 종류 미선택·묶음 없음·대기 작업 없음·`start_crawling` 실패)는 `_remember_schedule_skip`(상태바 문구+중복 알림 억제)만 호출하고 `last_run_slot`을 기록하지 않는다. 슬롯 기록은 `_mark_schedule_run_started`(성공 시에만 호출)가 담당하므로, catch-up 윈도우(10분) 안의 다음 타이머 틱마다 같은 슬롯을 다시 시도한다.
-* **발생 조건:** 예약 시각+10분 안에 (a) 다른 수집이 실행 중이거나 (b) 묶음이 비었거나 (c) 시작 검증이 실패하는 상태가 지속될 때.
-* **영향:** 중복 동시 실행 자체는 `CrawlLock`이 막지만, 틱마다 묶음 재적재·시작 시도를 반복해 로그/상태 메시지가 쌓이고, `start_crawling` 실패 경로의 `QMessageBox`(빈 목록·거래 종류 없음 등)가 무인 예약 시간에 팝업될 수 있다.
-* **근거:** `_check_schedule` 99–105행은 `last_run_slot` 일치 시에만 중단하고, `_run_scheduled` 124–130·139–145·169–174·201–208·213행의 모든 실패 `return False`가 슬롯을 기록하지 않음을 전수 확인했다. 성공 경로(161–164·209–212행)만 `_mark_schedule_run_started`를 호출한다.
-* **반증 확인:** `CrawlLock.try_acquire`+`is_held` 이중 검사로 동시 실행은 불가하고, `_remember_schedule_skip`이 동일 `(slot, reason)` 알림 반복은 억제한다. 그러나 재시도 자체는 막지 못한다.
-* **호출/영향 범위:** CodeGraph `schedule_run` 호출 관계 + `CrawlerTabStartStopMixin.start_crawling` → `_normalize_task_table` → `QMessageBox` 경로. 영향 모듈: 예약 수집 전체, 수집 탭 작업 목록(실패 시 `_restore_crawler_tasks`로 복원되므로 목록 자체는 안전).
-* **권장 수정 방향:** 실패 슬롯도 원인별로 기록하되 재시도 정책 분리 — `busy`(일시적)는 슬롯 미기록+지수 백오프, `missing_group`/`no_target`/검증 실패(지속적)는 슬롯 기록 후 다음 날로 넘긴다. 무인 경로에서는 `QMessageBox` 대신 상태 로그만 남긴다.
-* **필요한 회귀 테스트:** (Integration) 빈 묶음 예약 슬롯에서 `_check_schedule` 2회 연속 호출 → `start_crawling` 호출 1회·DB 읽기 외 쓰기 없음·대화상자 없음. (Unit) `busy` 시 슬롯 미기록, `no_target` 시 슬롯 기록을 각각 단언.
+### [ISSUE-002] 쓰지 않은 실행도 실행 기록에 「통계 갱신」으로 남는다 — [조치됨]
 
-### ISSUE-002 NAVERLAND_DATA_DIR 미검증으로 잘못된 데이터 위치에 쓰기
-
-* **위치:** `src/utils/paths.py` :: `apply_runtime_path_overrides_from_env`, `configure_paths` / 진입점 `app_entry.py::main` → `bootstrap_runtime_paths`
-* **우선순위:** Medium / **신뢰도:** Likely
-* **문제:** 환경 변수 값을 그대로 `Path(raw)`로 받아 정규화(`resolve`)·존재/디렉터리 여부·쓰기 가능 검사를 하지 않는다. 상대경로면 프로세스 CWD에 따라 DB/설정/캐시 위치가 달라지고, 파일 경로·존재하지 않는 루트면 `ensure_directories`가 로그만 남기고 계속 진행해 이후 DB 풀 생성·JSON 쓰기에서 실패한다.
-* **발생 조건:** `NAVERLAND_DATA_DIR`에 오타·상대경로·파일 경로·권한 없는 경로를 지정하고 실행할 때. 현실적이다(README가 이 변수를 공식 안내하므로).
-* **영향:** 데이터 분산(어느 DB가 진짜인지 모름)·수집 이력·예약 설정이 엉뚱한 곳에 저장. `ensure_directories` 실패는 치명 로그 후에도 부팅을 계속하므로 늦은 실패가 된다.
-* **근거:** `paths.py` 122–134행을 전수 확인 — `raw.strip()` 비어있음 검사만 있고 검증 없음. `ensure_directories` 232–239행은 예외를 잡아 로그만 남긴다.
-* **반증 확인:** 기본값(미설정 시 프로젝트 루트·Frozen 런타임별 고정 경로)은 절대경로라 안전하고, `configure_paths`는 테스트 격리에 정상 사용된다. 문제는 외부 입력(환경 변수) 경로만이다.
-* **호출/영향 범위:** `bootstrap_runtime_paths` → `get_data_dir/get_db_path/get_settings_path/...` → `ConnectionPool(DB_PATH)`, `SettingsManager`, `CrawlCache` 전역. 영향 모듈: 저장 전부.
-* **권장 수정 방향:** `configure_paths`에서 `Path(raw).expanduser().resolve()` 후 `is_dir`(없으면 생성 시도, 실패 시 부팅 중단+명확한 메시지). preflight에 경로 검증 항목 추가.
-* **필요한 회귀 테스트:** (Unit) 상대경로·파일 경로·읽기 전용 경로 입력 시 `configure_paths`가 `ValueError`/`OSError`를 즉시 발생. (Integration) 잘못된 값으로 `--preflight` 실행 시 exit 1과 안내 메시지.
-
-### ISSUE-003 cryptography 핀 50.0.2가 현재 검증 환경(Windows ARM64)에 설치 불가
-
-* **위치:** `requirements.txt`(`cryptography>=50.0.2`) / 사용처 `src/utils/update_manifest.py`(Ed25519), `src/utils/update_installer.py`
-* **우선순위:** Medium / **신뢰도:** Likely(근거 강함)
-* **문제:** 이 머신(Windows ARM64, Python 3.15)의 설치된 버전은 **46.0.3**(직접 확인)으로 요구 하한에 미달하고, 이전 후속 기록(`docs/AUDIT_FIXES_2026-10-18.md` §로컬 검증 환경)에 ARM64 wheel 부재+maturin 빌드 실패가 기록되어 있다. 즉 `requirements.txt` 그대로는 이 플랫폼에서 신규 설치가 막힌다.
-* **발생 조건:** Windows ARM64(및 wheel이 없는 조합)에서 `pip install -r requirements.txt` 실행 시.
-* **영향:** 설치 단계 차단. 앱 로직 결함은 아니며 CI(`windows-latest`=x64)에는 영향 없으나, 해당 플랫폼 사용자는 업데이트 서명 검증 경로를 포함한 전체 설치를 진행할 수 없다.
-* **근거:** (1) 이 세션에서 `cryptography.__version__` → `46.0.3` 직접 확인. (2) 저장소 자체 문서에 설치 실패 경위와 버전 고정 유지 사유 기록. 사용처는 서명 검증뿐이라 구버전에서도 API는 동작하나, 핀과 실환경이 어긋난 상태다.
-* **반증 확인:** 감사 제약상 재설치를 시도하지 않아(불필요한 의존성 설치 금지) 실패 로그를 재현하지는 않았다. 그러나 버전 미달 사실과 저장소 기록이 일치하므로 설치 차단은 강하게 추정된다. x64 CI 통과와 혼동하지 않았다.
-* **호출/영향 범위:** `requirements.txt` → 설치 전체. 영향 모듈: 없음(런타임 코드 문제가 아님).
-* **권장 수정 방향:** ARM64용 조건부 핀(`sys_platform`/`platform_machine` 마커) 또는 하한 완화+`test_requirements_pins.py`를 플랫폼별로 분리. 어느 쪽이든 보안 검토(서명 검증용 라이브러리이므로) 후 결정.
-* **필요한 회귀 테스트:** (Platform-specific) Win-ARM64에서 `pip install -r requirements.txt --dry-run` 또는 핀 충족 검사. (Unit) `verify_release_manifest`는 버전과 무관하게 기존 테스트로 커버.
-
-### ISSUE-004 단지번호 검증 불일치(수동 입력은 검증, 내부 적재는 무검증)
-
-* **위치:** `src/ui/widgets/crawler_tab_parts/crawl_control_parts/tasks.py` :: `add_task`, `_add_complex`, `_restore_crawler_tasks`→`_append_task_row`
-* **우선순위:** Low / **신뢰도:** Confirmed
-* **문제:** 수동 입력(`_add_complex`)은 `_complex_id_regex`로 숫자 검증을 하지만, `add_task`는 비어있지 않으면 통과하고, `_restore_crawler_tasks`·`_append_task_row`는 검증이 전혀 없다. 묶음·URL 일괄·예약 복원 경로로 비정상 cid가 작업 목록에 들어갈 수 있다.
-* **발생 조건:** DB 묶음에 비정상 cid가 들어 있거나(레거시·수동 수정), URL 파싱 실패값이 그대로 적재될 때.
-* **영향:** 낮다. 무효 cid는 수집 루프에서 대상별 실패로 격리되고(`_record_pair_failure` 계열), 소멸·통계는 완전 수집 대상에서만 갱신되므로 오염되지 않는다. 다만 실패 로그와 빈 페이지 요청이 늘어난다.
-* **근거:** `tasks.py` 50–71행(정규식 검증) vs 114–128행(`cid_text` 비어있음 검사만) vs `_restore_crawler_tasks`(무검증 `_append_task_row`)를 직접 대조했다.
-* **반증 확인:** 엔진별 실패가 전체 실행을 깨지 않고 부분 수집으로 격리됨을 `collection_result` 계약과 무결성 테스트로 확인했으므로 Critical/High이 아니다.
-* **호출/영향 범위:** `settings_preset._add_complexes_from_dialog`, `schedule_run._run_scheduled`(묶음 적재), `dialogs._add_complexes_from_url` → `add_task`/`_append_task_row`.
-* **권장 수정 방향:** `add_task`에 숫자 검증 일원화(`_parse_manual_complex_text`와 같은 판정), 복원 경로는 검증 실패 행을 건너뛰고 로그에 남긴다.
-* **필요한 회귀 테스트:** (Unit) `add_task("x", "abc")` → `False`+목록 미변경, 예약 복원에 비정상 cid 포함 시 건너뜀+로그 1건.
-
-### ISSUE-005 내보내기·업데이트 임시 파일의 크래시 잔류물
-
-* **위치:** `src/core/export.py` :: `_atomic_target` / `src/utils/update_installer.py` :: `_write_json`
-* **우선순위:** Low / **신뢰도:** Confirmed
-* **문제:** 원자 교체용 임시 파일(`.export-*.tmp`, `<name>.<uuid>.tmp`)은 `os.replace` 성공 시 정리되지만, 교체 직전 크래시·강제 종료 시 잔류한다. 시작 시 잔류물 정리 루틴이 없다.
-* **발생 조건:** 내보내기/업데이트 기록 중 프로세스 강제 종료.
-* **영향:** 낮다. 데이터 손상은 없고(`os.replace` 전이므로 원본 보존) 디스크에 작은 잔류 파일이 남는 정도다.
-* **근거:** `_atomic_target` 35–50행(`finally`에서 `tmp_path` 삭제 시도하나 크래시 시 미실행), `_write_json` 34–37행(동일 패턴) 확인.
-* **반증 확인:** 정상·예외 종료 경로에서는 정리되므로 일상 동작에 영향이 없다. 잔류물은 다음 실행에 영향 주지 않는다(고유 이름).
-* **호출/영향 범위:** `export_excel/export_csv/export_json`, `_result_path` 기록. 영향 모듈: 내보내기·업데이트 결과 파일 주변.
-* **권장 수정 방향:** 부팅 시 `data/`·`updates/`의 `*.tmp`·`.export-*` 정리(7일 초과분 등) 1회 수행.
-* **필요한 회귀 테스트:** (Unit) 오래된 tmp 잔류물 존재 상태에서 부팅 정리 함수 호출 → 잔류물 삭제·정상 파일 유지.
+* 위치: `src/ui/widgets/crawler_tab_parts/crawl_control_parts/finish.py` (`snapshot_written` 플래그) +
+  `src/core/database_parts/crawl_snapshot_parts/crawl_history_ops.py:235` `finish_collection_run`
+* 심각도 및 우선순위: **Low** / 수정 우선순위 3위
+* 신뢰도: **Confirmed** — 구체적인 실행 경로로 확인(테스트 실행은 미수행, 코드 경로 확정).
+* 문제 및 발생 조건: `collection_results`가 비어 교체 대상이 없고 수집 항목도 없을 때,
+  `_save_price_snapshots`는 `snapshot_worker.py:22-23`에서 `return 0`으로 끝난다(아무것도 쓰지 않음).
+  그런데 `finish.py`는 `else` 분기(차단 사유 없음 + 예외 없음)를 통과했다는 이유만으로 `snapshot_written=True`를 세워
+  `_record_run_finished(stats_updated=True)`를 기록한다. 즉 「0건을 확정하고 끝난 실행」이 「통계를 갱신한 실행」으로 표시된다.
+* 실제 영향: 실행 기록 표의 「통계」 칸이 실제와 다르게 「갱신」으로 보인다. 가격 데이터 자체는 건드리지 않으므로
+  손상은 없고, 표시 정확도 문제다. 차단 사유가 있는 경우·예외가 난 경우는 정상(유지/실패)이라 영향이 없다.
+* 코드·테스트 근거: `finish.py`의 `snapshot_written = True`는 `try` 블록 성공 뒤 무조건이며, 내부 조기 반환(`return 0`)을
+  구분하지 않는다. `finish_collection_run`은 전달된 값을 그대로 저장한다. 기존 `test_collection_integrity`·
+  신규 `test_collection_runs`는 이 분기(빈 결과+빈 대상+차단 없음)를 검증하지 않는다.
+* 반증 검토 및 보호 장치: 대상이 비지 않은 확정 0건(replace_targets 존재)은 실제로 `replace` 쓰기가 일어나므로
+  「갱신」이 맞다. 문제는 대상까지 비어 조기 반환한 경우로 한정된다. 스냅샷 본체의 부분 쓰기 부족은
+  `RuntimeError`로 승격되어 `snapshot_save_failed`가 되므로 별도 보호가 있다.
+* 호출 관계 및 영향 범위: 종료 핸들러 → 실행 기록 1행. 대시보드·스냅샷·예약 로직에는 닿지 않는다.
+* 권장 수정 방향: `_save_price_snapshots`가 실제 쓰기 여부를 돌려주게 하거나(예: `(saved, wrote)`),
+  `finish.py`에서 `items`·`targets` 존재 여부를 함께 보고 `snapshot_written`을 정한다.
+  예: `snapshot_written = bool(items or targets)` 수준이면 조기 반환 분기가 걸러진다.
+* 조치 내용: 후자 방식으로 바꿨다(`finish.py`: `snapshot_written = bool(replace_targets or data)`).
+  `test_crawl_preflight.py`에 빈 실행 종료 시 `stats_updated=False` 회귀를 추가했다.
+* 회귀 테스트: 입력 `data=[]` + `collection_results=[]` + 필터 off + 중단 아님 → 기대 `stats_updated=False`,
+  상태 문구는 기존 확정 0건 문구 유지. 현재 코드는 `True`를 기록해 실패한다.
 
 ## 5. Potential Functional Gaps
 
-* **Confirmed Gap — 예약 실패 시 무인 알림 부재:** 예약이 건너뛰어져도 상태바 문구·로그 외에 재확인 수단(다음 실행 시 요약, 실패 카운터)이 없다. 사용자는 아침에 수집이 안 된 것을 모를 수 있다. 현재 버그가 아니라 안정성 보완점이다.
-* **Confirmed Gap — 중단 지점 재개 없음:** README에 명시된 설계(재실행=새 수집, 자동 재개 미제공). 장시간 대량 수집이 막판에 끊기면 처음부터 다시 실행해야 한다. 문서화된 제한이므로 버그로 보지 않는다.
-* **결정 사항(갭 아님) — 원본 응답 아카이브 없음:** `docs/AUDIT_FIXES_2026-10-18.md`에 진단 JSON·최신 이력·일별 집계만 보관하고 전체 원본 아카이브는 추가하지 않기로 기록, README도 JSON 내보내기로 보존하도록 안내한다. 의도적 범위 결정이므로 기능 누락으로 기재하지 않는다.
-* **Likely Gap — 로컬 DB·JSON 무암호화:** 중개사 전화번호 등 개인정보가 평문 SQLite/JSON에 저장된다. README는 로컬 저장임을 명시하고 외부 전송이 없으므로 위협 모델상 허용 범위이나, 분실·공유 PC 시나리오에서는 OS DPAPI 등 보호 여지가 있다(추정 아님 — 파일 평문 저장은 코드로 확인, 위협 심각도는 추정).
-* **추정 — 장시간 실행·절전 복구 미검증:** 예약 대기 중 절전/재부팅 시 타이머·락 상태 복원에 대한 테스트·문서가 없다. 실제 장애를 관측한 것은 아니므로 추정으로만 기재한다.
-* **추정 — Linux/macOS 실동작 미검증:** 경로 분기는 3 OS를 처리하지만, 이번 감사에서 실기 확인은 Windows에 한정된다. 추정으로만 기재한다.
+* 확인된 공백 — 실행↔이력 연결의 소비자 없음: `crawl_history.diagnostics_json.run_id`와 `collection_runs.run_id`는 같은 값이다
+  (스레드 생성 뒤 탭 ID로 덮어써서 연결됨, `preflight.py:221` + `history_alerts.py:100`).
+  그러나 run_id로 기존 이력을 묶어 보여주는 조회·화면이 없다. "어떤 단지가 빠졌는지"는 여전히 수집 기록 표에서 수동으로 찾는다.
+  계획(E5)의 "기존 이력은 JSON의 실행 ID가 있을 때만 연결" 중 저장 쪽만 된 상태다. 데이터는 준비되어 있어 후속이 싸다.
+  → [조치됨] `get_crawl_history_for_run(run_id)` 추가 + 실행 기록 행 더블클릭 시 연결 건수 안내.
+* 확인된 공백 — 잘린 범위 목록은 메모리 전용: `geo_truncated_scopes`(최대 20개, `fin_markers.py:147`)는 스레드 stats에만 있고
+  `_build_stats_payload` 선정 키에 없어 진단 JSON·실행 기록에 남지 않는다. 앱을 닫으면 사라진다.
+  당장은 종료 메시지와 진단 로그로 충분하나, 재시작 뒤 분석에는 못 쓴다.
+  → [조치됨] 진단 JSON에 `geo_truncated_scope_count`·`geo_truncated_scopes`를 추가 기록한다.
+* 확인된 공백 — E6 임계값 초과, 구현은 미착수: 합성 1만 건 엑셀 약 12~15초·JSON 약 1초로 계획의 500ms 기준을 넘는다
+  (`scripts/perf_export.py` 실측). 범위 결정(Phase 1+2는 계측까지)에 따라 백그라운드 이전은 Phase 4로 미뤘다.
+  1천 건 엑셀도 약 1.1초라 소규모 저장에서도 UI가 멈춘다.
+  → [조치됨] 1천 건 초과 저장을 워커 스레드로 옮겼다(진행률·취소·완료 알림, 종료 대기 포함). `export_worker.py` 신규.
+* 가능성 높은 공백 — 예약 조건 저장 실패 시 다른 항목도 함께 유실: `_save_schedule_config`가 전용 조건 검증에 실패하면
+  시간·묶음 변경까지 통째로 저장하지 않는다(기존 지리 자산 검증과 같은 패턴). 의도된 엄격함이나, 사용자는 시간을 바꾼 것으로
+  알고 있는데 조건 오류로 저장이 안 된 것을 상태바 한 줄로만 알 수 있다.
+* 검증 필요 가설 — Python 3.11 실행: 새 코드는 3.12 전용 문법이 없고(`ruff`·`pyright` 통과, `zip(strict=True)`는 3.10+),
+  CI는 3.15만 검증한다. 3.11 인터프리터가 없어 실행 검증은 못 했다. README 뱃지의 3.11+ 표기와 CI 실측(3.15)의 간극은
+  이전부터 있던 것으로, 이번 변경이 넓히지도 좁히지도 않았다.
+  → [해소됨] v15.16에서 3.15 단일 기준으로 선언을 정리했다(`pyright` 3.15, `ruff` py315, 문서·셋업 스크립트).
+  3.11 지원은 더 이상 주장하지 않는다.
+* 정리 메모(결함 아님): `_scheduled_trade_types_selected`(`schedule_run.py:91`)는 E4 이후 호출자가 없어 죽은 코드다.
+  삭제해도 되지만 동작 영향이 없으므로 구조 정리 때 함께 처리한다.
+  → [조치됨] 호출자 없음을 재확인하고 삭제했다. 저장 실패 시 화면 복원(`_hydrate_schedule_widgets`)도 함께 넣었다.
 
 ## 6. Documentation Mismatches
 
-* **없음이 아닌 있음 1건(Confirmed):** 작업 순서가 요구한 `CLAUDE.md`·`AGENTS.md`가 저장소 루트에 **존재하지 않는다**(직접 조회 실패 확인). 프로젝트 규칙 파일로는 `DESKTOP_UI_DESIGN_RULES.md`·`docs/`·`.github`·스크립트가 실제 사용된다. 감사 수행에는 지장이 없었으나, 외부 문서·자동화가 두 파일을 가정한다면 깨진다.
-* **없음(확인됨):** 버전 표기 — README 배지 `v15.14` = `src/utils/version.py::APP_VERSION` 일치. Python 요구 — README `3.11+` vs CI `3.15`는 포함 관계라 모순 아님. 데이터 위치·UTC 날짜·예약 catch-up 정책 설명은 코드와 일치. `docs/AUDIT_FIXES_2026-10-18.md` 링크 유효.
-* **경미한 차이 1건:** README `python -m pytest -q` 한 줄 실행 안내 vs 실제 전체 소요(약 270초, 이전 기록 기준)와 Qt offscreen·격리 환경 전제. 처음 실행하는 기여자가 당황할 수 있는 수준으로, 기능 불일치는 아니다.
+* `PROJECT_ENHANCEMENT_PLAN.md`의 파일·행 인용(`io_actions.py#L64` 등)이 구현 반영 뒤 어긋났다.
+  내용은 유효하나 행 번호가 현재 코드와 다르다. 계획 문서는 동결본으로 두고 후속에서 링크로 잇는 것이 저장소 관례(`docs/README.md`)이므로,
+  불일치 자체는 용인하되 행 번호 인용은 갱신하지 않는다.
+* V1 수정 뒤 남은 간극 1건: README 뱃지·문구의 "Python 3.11 이상"은 실행 검증 없이 유지된다(위 가설과 동일).
+  지원 범위를 바꾸는 제품 결정이라 감사에서 임의로 고치지 않았다.
+  → [해소됨] v15.16에서 사용자가 3.15 단일화를 명시 지시했고, README·`pyright`·`ruff`·셋업 스크립트에 반영했다.
+* 새로 생긴 UI 문구(예약 전용 조건, 실행 기록 「종료 미확인」)는 README에 반영됐다. 메뉴 라벨
+  ("엑셀로 저장 (지금 보이는 목록)" / "수집한 전체 원본 저장")과 README 표현이 일치함을 코드로 확인했다.
 
 ## 7. Recommended Fix Plan
 
-### Phase 1 — Immediate
-
-* ISSUE-001: 예약 실패 슬롯 기록 정책 분리(지속 실패는 슬롯 기록, 일시는 백오프)+무인 경로 `QMessageBox` 제거.
-* ISSUE-002: `configure_paths`에 `resolve`+디렉터리 검증+부팅 중단, `--preflight`에 경로 검사 추가.
-* ISSUE-003: ARM64 조건부 핀 또는 하한 완화(보안 검토 병행).
-
-### Phase 2 — Stability
-
-* ISSUE-004: 단지번호 검증 일원화(추가·복원·URL 경로 동일 판정).
-* ISSUE-005: 부팅 시 임시 파일 정리.
-* 예약 건너뜀 요약(다음 실행·다음 부팅 시 미실행 슬롯 안내) 추가로 무인 실패 가시성 확보.
-* README 테스트 안내에 소요 시간·격리 환경 전제 2줄 보강.
-
-### Phase 3 — Structural
-
-* 예약 실행 상태머신(대기→실행→성공/일시실패/지속실패) 분리로 `_check_schedule`/`_run_scheduled`의 슬롯 판정을 테스트 가능하게 추출.
-* 경로·설정 부트스트랩의 실패를 값 객체(성공/실패+사유)로 반환해 호출자가 로그 후 계속할 수 없게 강제.
-* 플랫폼별 설치 매트릭스(CI에 ARM64 핀 검사 또는 문서 명시).
+* 즉시 수정(작게, 의존 없음): ISSUE-001(빈 URL 행 페이로드 사용 또는 안내) → ISSUE-002(`snapshot_written` 조건 강화).
+  둘 다 해당 파일·테스트만 건드리며, E2·E5 기존 테스트와 함께 돌린다.
+* 안정성 개선(중간): 실행↔이력 묶음 조회 1개(`get_crawl_history_for_run(run_id)`) 추가 + 실행 기록 행에서 연결 표시 →
+  백업→복원 왕복 테스트에 `collection_runs` 포함(현재는 코드상 전체 복사로 안전하나 실행 검증 없음) →
+  `invalid_filter` 슬롯 건너뜀 실행 경로 테스트(현재 단위 검증만 있음).
+* 구조 개선(크게, Phase 4): E6 백그라운드 내보내기(진행률+취소+완료 알림). 1만 건 엑셀 10초대가 동기 UI 스레드에 있어
+  체감 개선이 가장 크다. 그 전에 1천 건 엑셀 1.1초가 정상인지 프로파일 1회 권장.
+* 순서: 즉시 2건 → 안정성 3건 → 구조 1건. 난이도는 즉시(낮음), 안정성(낮음~중간), 구조(중간)이다.
+* 진행 상태(2026-12-12): 위 전 항목을 같은 날 구현했다. 즉시 2건(지문 키·무쓰기 표시) + 안정성(묶음 조회·표시,
+  잘린 범위 진단 기록, 백업 왕복·invalid_filter·검증 조합 테스트, dead code 삭제, 저장 실패 화면 복원) + 구조(E6 워커).
+  남은 것은 전체 회귀 확정이다(3.11 검증 항목은 3.15 단일화로 닫혔다).
 
 ## 8. Test Recommendations
 
-* ISSUE-001 — Integration: 빈 묶음 슬롯에서 `_check_schedule` 2틱 → `start_crawling` 1회·쓰기 없음·팝업 없음. Unit: `busy`는 슬롯 미기록, `no_target`은 슬롯 기록. Concurrency: 예약 틱과 수동 시작이 겹칠 때 한쪽만 실행되고 다른 쪽은 스킵 로그 1건.
-* ISSUE-002 — Unit: 파일 경로 입력 시 즉시 `ValueError`, 없는 경로는 생성+절대경로 반환. Integration: 오값으로 `app_entry.py --preflight` → exit 2+안내 문구(구현 시 preflight 실패 코드 1과 구분). Platform-specific: Windows Frozen 경로(`%LOCALAPPDATA%`) 미설정 시 폴백 경로 검증.
-* ISSUE-003 — Platform-specific: Win-ARM64 `pip install --dry-run -r requirements.txt` 충족. Regression: 기존 `test_requirements_pins.py`+`test_update_manifest.py` 유지.
-* ISSUE-004 — Unit: 비정상 cid `add_task` 거부, 복원 경로 건너뜀+로그. E2E: 오염된 묶음 예약 실행 → 유효 단지만 수집되고 실행 상태 `partial`+사유 기록.
-* 핵심 흐름 — E2E(모의 전송): 완전 수집→소멸 판정·통계 교체, 부분 수집→보존·스킵 사유, 캐시 히트→통계 미교체(기존 `test_collection_integrity.py`·`test_audit_fixes.py`가 커버 중이며 유지).
-* DB — Concurrency: 복원 중 크롤 시작 시도 차단, `close_all` 타임아웃 시 복원 중단. Regression: 백업→복원→`integrity_check`+필수 테이블 존재.
-* 종료 — Integration: 수집 중 종료 요청 → 8초 타임아웃 시 종료 중단+재시도 안내, 성공 시 캐시 flush+DB close 확인.
+* 단위(추가): ISSUE-001·ISSUE-002 회귀(§4의 기대 결과 그대로), `validate_schedule_conditions` 월세 deposit/rent 뒤바뀜 조합,
+  `summarize_schedule_conditions` 전체 수집/필터 유지 문구.
+* 통합(추가): 종료 핸들러→`collection_runs` 1행(성공·부분·중단·실패·무쓰기 확정 0건 5경로), 예약 explicit 실행에서
+  스레드 투입값=저장 조건·수동 화면 복원(묶음 모드는 있음, 지도 모드 거래·필터 복원 추가),
+  `invalid_filter` 슬롯 기록+재시도 없음.
+* E2E(권장): 보이는 목록 저장→파일 내용 비교(검색 0건·정렬·묶음 on/off·카드 전환), 예약→다음 날 실행 기록 「예약/성공」 확인.
+  단, 외부 네트워크·운영 DB를 건드리지 않는 합성·임시 DB 원칙 유지.
+* 동시성: 예약 타이머와 수동 시작 경합은 `crawl_lock` 기존 테스트로 커버됨. 추가분 중 스레드 경계는
+  `_record_run_started`(GUI 스레드, 스레드 생성 직후 id 덮어쓰기)와 `_mark_geo_incomplete`(수집 스레드, GIL+리스트 append라 안전)뿐이라
+  별도 레이스 테스트는 불필요로 본다.
+* 플랫폼: v15.16에서 3.15 단일 기준으로 정리했으므로 3.11 실행 검증 항목은 닫혔다.
+  Windows ARM64 `cryptography` 분리 핀은 기존 이슈로 이번 범위 밖.
+* 불안정 테스트: `test_url_batch_dialog_unverified_defaults_unchecked`는 변경 전후 동일 실패(계획 §6.3 기재와 일치).
+  이번 추가분과 무관하므로 고치지 않았고, 수정 시에는 모의 보조 조회가 이름을 반환하는 경로부터 고정한다.
 
 ## 9. Final Assessment
 
-* Functional Correctness: **Acceptable** — 수집·판정·저장 계약이 코드와 회귀 테스트(`collection_integrity`, `audit_fixes` 전수 통과)로 뒷받침된다. 잔존 문제는 정책·입력 검증 수준.
-* Runtime Stability: **Acceptable** — 타임아웃·취소·락·종료 순서가 대체로 bounded이나, 예약 재시도 정책이 무한에 가까운 반복을 허용해 Needs Work 경계에 있다. 종합은 Acceptable로 본다.
-* Data Integrity: **Good** — 스냅샷 단일 트랜잭션, 복원 이중 검증+롤백, 원자 파일 교체, 손상 JSON 복구를 모두 확인했고 관련 테스트 58+25 subtests가 통과했다.
-* Error Resilience: **Acceptable** — 부분 실패 격리·429 비재시도·Selenium 취소 전파를 확인했다. 예약 실패 경로의 사용자 통지(팝업·요약 부재)만 약하다.
-* Cross-platform Robustness: **Needs Work** — Windows 경로이나 Linux/macOS 실검증·ARM64 설치 핀이 비어 있다. Windows x64 기준으로는 문제없다.
-* Test Confidence: **Acceptable** — 핵심 영역 커버리지가 넓고 격리도 갖췄다. 실제 사이트·패키징·장시간 예약은 미검증이므로 Acceptable 상한으로 본다.
+* 기능 정확성: 추가분은 계획의 완료 기준(부분 표시·빈 결과 무파일·상태 일치·기존 예약 유지·실행 기록·문서 정합·계측)을
+  충족한다. 어긋난 곳은 Low 2건(§4)으로 한정되며, 핵심 수집·DB·예약 로직의 정확성은 기존 테스트 657건 통과로 뒷받침된다.
+* 안정성: 스레드·락·타이머 경계를 건드리지 않았고, 실패 주입점마다 수집 계속(try/except + 조기 반환)이 있다.
+  예약 실행의 팝업 경로는 기존 검증(거래·대상·범위)을 유지·확장했으므로 무인 실행이 새로 막힐 가능성은 낮다.
+* 데이터 무결성: 매개변수 SQL·조건부 종료·전체 복사 백업·레거시 자동 마이그레이션(테스트 통과)으로 손상 경로를 찾지 못했다.
+* 오류 복구: 중단·부분·실패·종료 미확인이 상태·기록·표시에 각각 남는다. 다만 무쓰기 실행의 「갱신」 표시(ISSUE-002)와
+  이력 묶음 조회 부재(§5 공백)는 복구 판단 재료를 약하게 한다.
+* 호환성: 3.11 문법 위반 없음. 실행 검증은 3.14/3.15(테스트)·CI 3.15까지이며 3.11은 미확인으로 남는다.
+  → v15.16에서 3.15 단일 기준으로 정리했다.
+* 테스트 신뢰도: 신규 31건 포함 657건 통과, 실패 1건은 기존 불안정과 동일. 다만 종료→기록 통합, 지도 explicit 복원,
+  백업 왕복은 검증 공백(§8)으로 남는다.
+* 가장 먼저 수정할 문제: (1) ISSUE-001 빈 URL 행 저장 대응, (2) ISSUE-002 무쓰기 실행의 통계 표시,
+  (3) 실행↔이력 묶음 조회 추가(§5 첫 공백 — 디버깅 시간을 직접 줄인다).
+  → 2026-12-12에 (1)(2)(3) 모두 조치했다. 다음은 전체 회귀 확정과 E6 대량 저장의 실사용 확인이 남는다.
 
-**실제로 먼저 수정할 문제 3개:** ISSUE-001(예약 실패 슬롯 정책), ISSUE-002(데이터 경로 검증), ISSUE-003(ARM64 설치 핀).

@@ -30,6 +30,58 @@ class CrawlerTabFinishMixin:
             return f"수집을 마쳤습니다. 매물 {count}건 · 「결과 저장」으로 파일에 담을 수 있습니다."
         return "수집을 마쳤지만 조건에 맞는 매물이 없습니다."
 
+    @staticmethod
+    def _build_finish_status_text(
+        count: int,
+        *,
+        stopped: bool = False,
+        incomplete: bool = False,
+        snapshot_reason: str = "",
+        snapshot_save_failed: bool = False,
+        cache_hit: bool = False,
+    ) -> str:
+        """저장 결과까지 반영한 최종 상태 한 줄(상태바·수집 요약이 함께 쓴다)."""
+        if stopped:
+            return (
+                "수집을 중지했습니다. "
+                f"그때까지 모은 매물 {count}건은 그대로 남아 있습니다."
+            )
+        if snapshot_save_failed:
+            if incomplete:
+                base = (
+                    "일부 매물만 수집했습니다. "
+                    f"현재 결과 {count}건을 저장할 수 있습니다."
+                )
+            elif count > 0:
+                base = (
+                    "수집을 마쳤습니다. "
+                    f"매물 {count}건 · 「결과 저장」으로 파일에 담을 수 있습니다."
+                )
+            else:
+                base = "수집을 마쳤지만 조건에 맞는 매물이 없습니다."
+            return base + " 단, 가격 변화 기록 저장에 실패했습니다. 기존 통계를 확인해 주세요."
+        if incomplete:
+            return (
+                "일부 매물만 수집했습니다. "
+                f"현재 결과 {count}건을 저장할 수 있습니다. 기존 전체 통계는 유지합니다."
+            )
+        if count <= 0:
+            if snapshot_reason:
+                return f"수집을 마쳤지만 조건에 맞는 매물이 없습니다. {snapshot_reason}"
+            return "수집을 마쳤지만 조건에 맞는 매물이 없습니다."
+        if snapshot_reason:
+            base = (
+                "수집을 마쳤습니다. "
+                f"매물 {count}건 · 「결과 저장」으로 파일에 담을 수 있습니다."
+            )
+            if cache_hit:
+                return base + " 캐시 결과가 포함되어 기존 전체 통계는 유지합니다."
+            return base + " 기존 전체 통계는 유지합니다."
+        return (
+            "수집을 마쳤습니다. "
+            f"매물 {count}건 · 「결과 저장」으로 파일에 담을 수 있습니다."
+        )
+
     def _on_crawl_finished(self: Any, data):
         from src.core.services.collection_result import snapshot_block_reason
 
@@ -67,11 +119,6 @@ class CrawlerTabFinishMixin:
                 self.progress_widget.complete()
                 self.append_log(f"수집을 마쳤습니다. 매물 {len(data)}건을 찾았습니다.")
             self._crawl_finished_once = True
-            self.status_message.emit(
-                f"일부 매물만 수집했습니다. 현재 결과 {len(data)}건을 저장할 수 있습니다."
-                if incomplete and not stopped
-                else self._finish_status_text(len(data), stopped)
-            )
             self._show_run_summary(len(data), final_stats, stopped=stopped)
             if final_stats:
                 detail_skip = int(final_stats.get("detail_fetch_skipped_count", 0) or 0)
@@ -144,27 +191,44 @@ class CrawlerTabFinishMixin:
 
             # DB Write (ISSUE-007: synchronous while the crawl lock is held,
             # so the save cannot outlive the finally-block lock release).
+            snapshot_reason = ""
+            snapshot_save_failed = False
+            snapshot_written = False
             try:
-                reason = snapshot_block_reason(
+                snapshot_reason = snapshot_block_reason(
                     stopped=stopped,
                     stats=final_stats,
                     area_filter=getattr(thread, "area_filter", {}),
                     price_filter=getattr(thread, "price_filter", {}),
                 )
-                if reason:
-                    self.append_log(reason, 30)
+                if snapshot_reason:
+                    self.append_log(snapshot_reason, 30)
                 else:
-                    self._snapshot_replace_targets = [
+                    replace_targets = [
                         (r["asset_type"], r["complex_id"], r["trade_type"])
                         for r in final_stats.get("collection_results", [])
                         if r.get("collection_status") == "complete"
                     ]
+                    self._snapshot_replace_targets = replace_targets
                     try:
                         self._save_price_snapshots(async_save=False)
                     finally:
                         self._snapshot_replace_targets = None
+                    # 항목도 대상도 없으면 저장이 조기 반환되므로 갱신으로 보지 않는다.
+                    snapshot_written = bool(replace_targets or data)
             except (OSError, RuntimeError, ValueError, TypeError) as e:
+                snapshot_save_failed = True
                 self.append_log(f"가격 변화 기록을 저장하지 못했습니다: {e}", 30)
+            try:
+                cache_hit = any(
+                    r.get("cache_hit")
+                    for r in (final_stats.get("collection_results", []) or [])
+                    if isinstance(r, dict)
+                )
+            except (AttributeError, TypeError, ValueError):
+                cache_hit = False
+            self._last_snapshot_block_reason = snapshot_reason
+            self._last_snapshot_save_failed = snapshot_save_failed
 
             if self._compact_duplicates and self._compact_items_by_key:
                 self._schedule_compact_refresh(full=True, immediate=True)
@@ -176,8 +240,41 @@ class CrawlerTabFinishMixin:
                 except RuntimeError as e:
                     logger.debug(f"완료 알림음 재생 실패 (무시): {e}")
 
+            if stopped:
+                run_status = "stopped"
+            elif snapshot_save_failed:
+                run_status = "failed"
+            elif incomplete:
+                run_status = "partial"
+            else:
+                run_status = "success"
+            run_note = (
+                "가격 변화 기록 저장에 실패했습니다. 기존 통계를 확인해 주세요."
+                if snapshot_save_failed
+                else ""
+            )
+            self._record_run_finished(
+                status=run_status,
+                item_count=len(data),
+                stats_updated=bool(snapshot_written and not snapshot_save_failed),
+                block_reason=snapshot_reason,
+                note=run_note,
+            )
+
+            # 데이터 갱신 시그널을 먼저 보내고 최종 상태를 마지막에 발행한다.
+            # 공통 앱 핸들러의 일반 완료 문구가 최종 상태를 덮지 않게 한다.
             self.data_collected.emit(data)  # Notify App
             self.crawling_stopped.emit()
+            self.status_message.emit(
+                self._build_finish_status_text(
+                    len(data),
+                    stopped=stopped,
+                    incomplete=incomplete,
+                    snapshot_reason=snapshot_reason,
+                    snapshot_save_failed=snapshot_save_failed,
+                    cache_hit=cache_hit,
+                )
+            )
 
         except (RuntimeError, AttributeError, TypeError, ValueError) as e:
             self.append_log(f"수집 결과를 정리하는 중 문제가 생겼습니다: {e}", 40)

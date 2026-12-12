@@ -658,6 +658,12 @@ class GeoCrawlerTab(CrawlerTab):
             geo_incomplete_safety_mode=settings.get("geo_incomplete_safety_mode", True),
             **collection_runtime_kwargs(settings),
         )
+        self._record_run_started(
+            "geo_sweep",
+            trade_types,
+            f"지도 {float(geo_config.lat):.4f},{float(geo_config.lon):.4f} "
+            f"· {int(geo_config.zoom)}단계",
+        )
         self.crawler_thread.log_signal.connect(self.append_log)
         self.crawler_thread.progress_signal.connect(
             self.progress_widget.update_progress
@@ -681,6 +687,12 @@ class GeoCrawlerTab(CrawlerTab):
             self.btn_stop.setEnabled(False)
             self._set_inputs_locked(False)
             self.append_log(f"지도 탐색을 시작하지 못했습니다: {exc}", 40)
+            self._record_run_finished(
+                status="failed",
+                item_count=0,
+                stats_updated=False,
+                note=f"지도 탐색을 시작하지 못했습니다: {exc}",
+            )
             return False
         self._update_result_empty_state()
         self.progress_widget.status_label.setText("지도 탐색을 준비하고 있습니다…")
@@ -742,6 +754,8 @@ class GeoCrawlerTab(CrawlerTab):
             f"marker실패 {_n('geo_marker_switch_fail_count')}",
             f"marker방법 {marker_method or '-'}",
             f"차단 {_n('blocked_page_count')}",
+            f"구역상한 {_n('geo_fin_page_cap_count')}",
+            f"커서누락 {_n('geo_fin_cursor_missing_count')}",
         ]
         entry_plan = str(stats.get("playwright_last_entry_plan", "") or "")
         block_reason = str(stats.get("playwright_last_block_reason", "") or "")
@@ -807,9 +821,12 @@ class GeoCrawlerTab(CrawlerTab):
             or final_stats.get("history_save_failed", False)
         ):
             finish_word = "일부만 진행했습니다"
-        self.status_message.emit(
-            f"지도 탐색을 {finish_word}. 단지 {discovered}곳 · 매물 {item_count}건"
-        )
+        geo_status = f"지도 탐색을 {finish_word}. 단지 {discovered}곳 · 매물 {item_count}건"
+        if bool(getattr(self, "_last_snapshot_save_failed", False)):
+            geo_status += ". 단, 가격 변화 기록 저장에 실패했습니다. 기존 통계를 확인해 주세요."
+        elif str(getattr(self, "_last_snapshot_block_reason", "") or ""):
+            geo_status += " 기존 전체 통계는 유지합니다."
+        self.status_message.emit(geo_status)
 
         if bool(final_stats.get("geo_incomplete", False)):
             safety_mode = (
@@ -817,9 +834,20 @@ class GeoCrawlerTab(CrawlerTab):
                 if thread
                 else False
             )
+            truncated = final_stats.get("geo_truncated_scopes")
+            truncated_count = len(truncated) if isinstance(truncated, list) else 0
+            cap_count = int(final_stats.get("geo_fin_page_cap_count", 0) or 0)
+            cursor_count = int(final_stats.get("geo_fin_cursor_missing_count", 0) or 0)
             incomplete_message = (
                 "지도 탐색이 중간에 끊겨 일부 지역은 확인하지 못했습니다."
             )
+            if cap_count or cursor_count or truncated_count:
+                incomplete_message += (
+                    f" (구역 상한 {cap_count}회·커서 누락 {cursor_count}회"
+                )
+                if truncated_count:
+                    incomplete_message += f"·잘린 구역 {truncated_count}곳"
+                incomplete_message += "). 찾은 단지와 매물은 그대로 저장·내보내기할 수 있습니다."
             if safety_mode:
                 incomplete_message += " 잘못된 기록을 막기 위해 소멸 판정과 전체 가격 통계를 갱신하지 않았습니다."
             incomplete_message += " 잠시 후 다시 시도하거나 탐색 범위를 줄여 보세요."

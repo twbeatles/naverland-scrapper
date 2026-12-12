@@ -89,7 +89,8 @@ def build_grid_sweep_coords(
 # Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
 # Undo with:  fast-anything disable src.core.services.map_geometry.build_grid_sweep_coords
 def _fast_anything_load():
-    import os, sys
+    import os
+    import sys
     if os.environ.get("FAST_ANYTHING_DISABLE"):
         return None
     lib = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.fast/lib"))

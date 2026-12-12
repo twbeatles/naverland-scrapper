@@ -213,8 +213,82 @@ class CrawlerTabPreflightMixin:
         self._stop_requested = False
         self._results_exported = False
         self._crawl_started_at = time.monotonic()
+        self._current_run_id = None
+        self._current_run_finished = False
         self._hide_run_summary()
         self._set_inputs_locked(True)
+
+    def _record_run_started(self: Any, mode: str, trade_types, target_desc: str) -> None:
+        """E5: 실행 시작을 기록한다(수동·예약 공통). 실패해도 수집은 계속한다."""
+        from uuid import uuid4
+
+        run_id = uuid4().hex
+        self._current_run_id = run_id
+        self._current_run_finished = False
+        thread = getattr(self, "crawler_thread", None)
+        if thread is not None:
+            try:
+                thread.run_id = run_id
+            except (AttributeError, RuntimeError, TypeError):
+                pass
+        try:
+            db = getattr(self, "db", None)
+            if db is None or not hasattr(db, "add_collection_run"):
+                return
+            trades = "·".join(str(trade or "") for trade in (trade_types or []))
+            desc = str(target_desc or "")
+            if trades:
+                desc = f"{desc} · {trades}" if desc else trades
+            db.add_collection_run(
+                run_id,
+                source="manual",
+                mode=str(mode or "complex"),
+                target_desc=desc[:500],
+            )
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            pass
+
+    def _mark_current_run_scheduled(self: Any, slot: str = "") -> None:
+        """E5: 예약으로 시작한 실행임을 표시한다."""
+        try:
+            run_id = str(getattr(self, "_current_run_id", "") or "")
+            db = getattr(self, "db", None)
+            if not run_id or db is None or not hasattr(
+                db, "mark_collection_run_scheduled"
+            ):
+                return
+            db.mark_collection_run_scheduled(run_id, slot=str(slot or ""))
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            pass
+
+    def _record_run_finished(
+        self: Any,
+        *,
+        status: str,
+        item_count: int,
+        stats_updated: bool,
+        block_reason: str = "",
+        note: str = "",
+    ) -> None:
+        """E5: 실행 종료를 기록한다(중복 종료는 처음 한 번만 반영)."""
+        if bool(getattr(self, "_current_run_finished", False)):
+            return
+        self._current_run_finished = True
+        try:
+            run_id = str(getattr(self, "_current_run_id", "") or "")
+            db = getattr(self, "db", None)
+            if not run_id or db is None or not hasattr(db, "finish_collection_run"):
+                return
+            db.finish_collection_run(
+                run_id,
+                status=str(status or "success"),
+                item_count=int(item_count or 0),
+                stats_updated=bool(stats_updated),
+                block_reason=str(block_reason or ""),
+                note=str(note or ""),
+            )
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            pass
 
     # ── 수집 중 입력 잠금 ────────────────────────────────────────────
     def _set_inputs_locked(self: Any, locked: bool) -> None:

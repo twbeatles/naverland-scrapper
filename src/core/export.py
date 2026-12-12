@@ -60,6 +60,25 @@ class ExportResult:
         return bool(self.ok)
 
 
+class ExportCancelled(Exception):
+    """백그라운드 내보내기의 사용자 취소. 워커가 받아 취소 완료로 알린다."""
+
+
+def _check_export_cancelled(should_cancel, done: int, total: int, progress_callback) -> None:
+    if callable(progress_callback):
+        try:
+            progress_callback(int(done), int(total))
+        except Exception:
+            pass
+    if callable(should_cancel):
+        try:
+            cancelled = bool(should_cancel())
+        except Exception:
+            cancelled = False
+        if cancelled:
+            raise ExportCancelled("사용자가 저장을 취소했습니다.")
+
+
 class ExcelTemplate:
     """엑셀 내보내기 템플릿 (v7.3)"""
 
@@ -279,8 +298,9 @@ class DataExporter:
             order.append(token)
         return [col for col in order if bool(raw_columns.get(col, False))]
 
-    def export_excel(self, path, template=None):
-        """엑셀로 내보내기 - 템플릿 지원 (v7.3)"""
+    def export_excel(self, path, template=None, *, progress_callback=None,
+                     should_cancel=None):
+        """엑셀로 내보내기 - 템플릿 지원 (v7.3). 진행·취소 고리는 백그라운드 저장용."""
         if (
             not OPENPYXL_AVAILABLE
             or Workbook is None
@@ -335,7 +355,12 @@ class DataExporter:
             price_down_font = Font(color="008000")
 
             # 데이터 작성
+            total = len(self.data)
             for ri, item in enumerate(self.data, 2):
+                if (ri - 2) % 256 == 0:
+                    _check_export_cancelled(
+                        should_cancel, ri - 2, total, progress_callback
+                    )
                 tt = item.get("거래유형", "")
                 fill = trade_colors.get(tt)
 
@@ -384,8 +409,9 @@ class DataExporter:
         result = self.export_excel(path, template)
         return result.path if result.ok else None
 
-    def export_csv(self, path, template=None):
-        """CSV로 내보내기 - 템플릿 지원"""
+    def export_csv(self, path, template=None, *, progress_callback=None,
+                   should_cancel=None):
+        """CSV로 내보내기 - 템플릿 지원. 진행·취소 고리는 백그라운드 저장용."""
         try:
             columns = self._columns_from_template(template)
 
@@ -396,7 +422,12 @@ class DataExporter:
                 writer = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
                 writer.writeheader()
 
-                for item in self.data:
+                total = len(self.data)
+                for done, item in enumerate(self.data):
+                    if done % 256 == 0:
+                        _check_export_cancelled(
+                            should_cancel, done, total, progress_callback
+                        )
                     # 특수 컬럼 추가
                     row = dict(item)
                     row["신규여부"] = "신규" if item.get("is_new", False) else ""

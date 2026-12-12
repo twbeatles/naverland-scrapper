@@ -8,6 +8,7 @@
 # with explicit imports (structural change).
 line-length = 88
 preview = false
+target-version = "py315"
 
 [lint]
 select = ["E4", "E7", "E9", "F", "I", "B"]
@@ -60,3 +61,6 @@ fixable = []
 "src/ui/widgets/crawler_tab_parts/ui_setup_parts/layout.py" = ["F405"]
 "src/ui/widgets/crawler_tab_parts/ui_setup_parts/result_area.py" = ["F405"]
 "src/ui/widgets/crawler_tab_parts/ui_setup_parts/runtime_settings.py" = ["F405"]
+# fast-anything 생성 로더 shim의 try/except import는 도구가 관리하므로 손대지 않는다.
+"src/core/services/fin_land_codec.py" = ["I001"]
+"src/core/services/map_geometry.py" = ["I001"]
