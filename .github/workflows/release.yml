@@ -42,9 +42,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-          # R1: 공급망 고정. 2026-12-13 확인된 npm 최신 3.0.0으로 고정한다
-          # (로컬 cargo 1.8.2와 버전 체계가 다르므로 npm latest 추종 금지).
-          npm install -g @el4cteo/fast-anything@3.0.0
+          # R1: 공급망 고정. v15.16 릴리스가 검증한 npm 1.8.1로 고정한다.
+          # 3.0.0(2026-12-13 공개)은 CLI가 바뀌어 scan/port가 동작하지 않으므로
+          # 쓰지 않는다. npm latest 추종 금지.
+          npm install -g @el4cteo/fast-anything@1.8.1
           fast-anything scan -- python .fast_probe_workload.py
           if ($LASTEXITCODE -ne 0) { throw "fast-anything scan failed" }
           foreach ($id in @(
