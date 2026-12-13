@@ -689,7 +689,7 @@ class TestBulkDedupCountAndAtomicExport(unittest.TestCase):
             with open(path, "w", encoding="utf-8") as f:
                 f.write('{"sentinel": true}')
             with patch.object(
-                export_mod.json, "dump", side_effect=RuntimeError("boom")
+                export_mod.json, "dumps", side_effect=RuntimeError("boom")
             ):
                 result = DataExporter([{"단지명": "A"}]).export_json(path)
             self.assertFalse(result.ok)

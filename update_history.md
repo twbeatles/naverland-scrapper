@@ -1,5 +1,44 @@
 # Update History
 
+## 2026-12-13: v15.17 테스트 정리·CI 전체실행·지도→묶음 (릴리스)
+
+- CI 간소화: 타이밍·구식 테스트 5종 15건 삭제(`performance_smoke`·`theme_colors`·
+  `python39_annotation_compat`·`ui_import`·`parse_throughput`·`ci_subset_sync`),
+  서브셋 46개 목록을 걷어내고 전체 실행 한 줄로 교체(`ci.yml`·`ci_check.ps1`·README 동일).
+- N1 지도→묶음 구현: 발견 표에 「선택한 단지를 묶음에 넣기」 버튼, 등록 확인 행만 대상,
+  `ComplexDatabase.get_complex_db_id` 해석(APT·빌라 동번 구분), 미등록 행 제외 안내,
+  `groups_updated` 예약 대상 갱신 연결, 회귀 4건(`test_geo_tab_wiring.py`).
+- 잔여 경고 제거: `theme.py` style-hints disconnect도 연결 가드로(전체 실행 경고 0건 목표),
+  `PROJECT_ENHANCEMENT_PLAN.md`는 `docs/`로 옮겨 이력 보존.
+- `APP_VERSION` v15.17, README 배지, `docs/RELEASE_NOTES_v15.17.md` 신규, `release.yml` 노트 경로 갱신.
+- 검증: 전체 663 passed·1 skipped·subtests 48 passed, `npx pyright` 0 errors,
+  `ruff`·`compileall` 통과.
+- 릴리스 방식: `v15.17` 태그 → GitHub Actions 서명 빌드·릴리스 게시·`updates/latest.json` 갱신.
+
+## 2026-12-13: 남은 개선 과제 R1~R8·R10 구현 (미배포, v15.16 기반)
+
+- R2 CI 정지 해소: `TestRunLiveSmoke` 실패 경로의 실조회 모의 처리, CI `timeout-minutes: 30`,
+  `tests/conftest.py` 소켓 차단 가드(루프백 허용·`allow_network` opt-in·`pytest.ini` 마커 등록),
+  article-lookup 프로브에 스레드 상한 120초(타임아웃 회귀 테스트 2건 포함).
+- R1 릴리스 보안: `build-ports` job 분리(비밀값 없음·`RUSTFLAGS` 베이스라인) → artifact 전달,
+  서명 키는 서명 step 한정, npm `@el4cteo/fast-anything@3.0.0`(확인된 최신)·
+  `pytest==9.2.0`·`pyinstaller==6.22.3` 고정, pytest 핀은 CI에도 동일 적용.
+- R3/R5: 릴리스 포트 빌드에 `RUSTFLAGS="-C target-cpu=x86-64-v2"` + `verify` 4종 게이트,
+  `.fast_probe_workload.py` 입력 다양화(서로 다른 입력 47종·`scan` 정상).
+  그리드 반올림(`round_ties_even`)은 문서화된 미세 차이로 유지 결정(재검증 불가 환경에서 변경 보류).
+- R7 CI 서브셋 34 → 46개 파일(v15.16 신규 6종 + 핵심 6종 추가, `ci_check.ps1` 동기화·일치 테스트 통과).
+- R4: `build_local.ps1`이 ARM64 Python에서 aarch64 툴체인 자동 선택 + 릴리스와 같은
+  scan→port→build 순서·빌드 개수 출력, README에 ARM64 주의사항 추가.
+- R6: `perf_export.py` 시간/메모리 측정 분리(판정은 순수 벽시계),
+  `export_excel` write_only 전환(50k xlsx 최대 33MB·10k 2.25s),
+  `export_json` dumps 후 단일 쓰기(10k 0.034s·50k 0.17s·바이트 동일 테스트)+취소 확인(워커 전달).
+- R8: 0행 표는 빈 목록 반환("조건에 맞는 매물이 없습니다") + 카드+묶기+고급필터 회귀 테스트 2건.
+- R10: bootstrap 연결 플래그로 `disconnect` 경고 제거(전체 실행 경고 52→1건·잔여 1건은 기존 theme 경고),
+  미사용 `NAVERLAND_SKIP_PLAYWRIGHT_TESTS` 설정 제거(release·build_local).
+- 남은 과제: N2 작업환경 백업(계획 유지), 그리드 반올림·릴리즈 dry-run은 승인 후 진행.
+- 검증: 전체 680 passed·1 skipped·subtests 48 passed(7분 12초), `npx pyright` 0 errors,
+  `ruff check src tests` 통과. 소켓 가드 하에서도 전 suite 녹색(실 네트워크 의존 테스트 0건).
+
 ## 2026-12-12: v15.16 Python 3.15 단일화 + 감사 후속 전부 구현 릴리스
 
 - 기준 통일: `pyright` pythonVersion 3.15, `ruff` target-version py315, README·셋업 문서 3.15 표기, `crawl_models.py` 구버전 분기 삭제. `cryptography` ARM64 분리 핀은 유지(휠 사정).

@@ -528,5 +528,161 @@ class TestGeoTabWiring(unittest.TestCase):
             self._qt_app.processEvents()
 
 
+@unittest.skipIf(
+    importlib.util.find_spec("PySide6") is None, "PySide6 is not installed"
+)
+class TestGeoDiscoveredGroupAdd(unittest.TestCase):
+    """N1: 지도에서 찾은 단지를 기존 묶음에 넣는다."""
+
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+
+        cls._qt_app = QApplication.instance() or QApplication([])
+
+    def _make_tab(self, db):
+        try:
+            from src.ui.widgets.geo_crawler_tab import GeoCrawlerTab
+        except ImportError as exc:
+            if "_imaging" in str(exc):
+                self.skipTest("Pillow DLL blocked in this environment")
+            raise
+        return GeoCrawlerTab(db)
+
+    def _discover(self, tab, *, db_status, asset="APT", cid="12345", name="테스트단지"):
+        tab._discovered_row_map = {}
+        tab._on_discovered_complex(
+            {
+                "db_status": db_status,
+                "asset_type": asset,
+                "complex_name": name,
+                "complex_id": cid,
+                "count": 7,
+            }
+        )
+
+    def test_registered_rows_move_to_picked_group(self):
+        from PySide6.QtWidgets import QAbstractItemView, QInputDialog, QMessageBox
+
+        from src.core.database import ComplexDatabase
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = ComplexDatabase(os.path.join(tmp, "geo_group_add.db"))
+            self.assertTrue(db.add_complex("테스트단지", "12345", asset_type="APT"))
+            self.assertTrue(db.add_complex("망원빌라", "615902", asset_type="VL"))
+            self.assertTrue(db.create_group("관심"))
+            groups = {name: gid for gid, name, _desc in db.get_all_groups()}
+            tab = self._make_tab(db)
+            try:
+                self._discover(tab, db_status="inserted")
+                self._discover(
+                    tab, db_status="pending", asset="VL", cid="615902", name="망원빌라"
+                )
+                self.assertEqual(tab.discovered_table.rowCount(), 2)
+                tab.discovered_table.setSelectionMode(
+                    QAbstractItemView.SelectionMode.MultiSelection
+                )
+                tab.discovered_table.selectRow(0)
+                tab.discovered_table.selectRow(1)
+                messages = []
+                tab.status_message.connect(messages.append)
+                with (
+                    patch.object(
+                        QInputDialog, "getItem", return_value=("관심", True)
+                    ),
+                    patch.object(QMessageBox, "information"),
+                ):
+                    tab._add_discovered_to_group()
+                in_group = {
+                    str(row[3])
+                    for row in db.get_complexes_in_group(groups["관심"])
+                }
+                # APT 행만 들어간다. VL 행은 상태가 pending이라 제외된다.
+                self.assertEqual(in_group, {"12345"})
+                self.assertTrue(
+                    any("1건을 묶음 '관심'에 넣었습니다" in m for m in messages)
+                )
+                self.assertTrue(any("미등록 1건은 제외" in m for m in messages))
+            finally:
+                db.close()
+                tab.deleteLater()
+                self._qt_app.processEvents()
+
+    def test_repeat_add_reports_already_present(self):
+        from PySide6.QtWidgets import QInputDialog, QMessageBox
+
+        from src.core.database import ComplexDatabase
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = ComplexDatabase(os.path.join(tmp, "geo_group_repeat.db"))
+            db.add_complex("테스트단지", "12345", asset_type="APT")
+            db.create_group("관심")
+            groups = {name: gid for gid, name, _desc in db.get_all_groups()}
+            tab = self._make_tab(db)
+            try:
+                self._discover(tab, db_status="existing")
+                tab.discovered_table.selectRow(0)
+                with (
+                    patch.object(
+                        QInputDialog, "getItem", return_value=("관심", True)
+                    ),
+                    patch.object(QMessageBox, "information"),
+                ):
+                    tab._add_discovered_to_group()
+                    messages = []
+                    tab.status_message.connect(messages.append)
+                    tab._add_discovered_to_group()
+                in_group = [
+                    str(row[3]) for row in db.get_complexes_in_group(groups["관심"])
+                ]
+                self.assertEqual(in_group, ["12345"])
+                self.assertTrue(any("이미 들어 있던 1건" in m for m in messages))
+            finally:
+                db.close()
+                tab.deleteLater()
+                self._qt_app.processEvents()
+
+    def test_unregistered_only_selection_warns_without_dialog(self):
+        from PySide6.QtWidgets import QInputDialog, QMessageBox
+
+        from src.core.database import ComplexDatabase
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = ComplexDatabase(os.path.join(tmp, "geo_group_skip.db"))
+            db.create_group("관심")
+            tab = self._make_tab(db)
+            try:
+                self._discover(tab, db_status="blocked_incomplete")
+                tab.discovered_table.selectRow(0)
+                with (
+                    patch.object(
+                        QInputDialog, "getItem", return_value=("관심", True)
+                    ) as mock_pick,
+                    patch.object(QMessageBox, "information") as mock_info,
+                ):
+                    tab._add_discovered_to_group()
+                mock_pick.assert_not_called()
+                self.assertTrue(mock_info.called)
+            finally:
+                db.close()
+                tab.deleteLater()
+                self._qt_app.processEvents()
+
+    def test_villa_and_apt_with_same_number_stay_distinct(self):
+        from src.core.database import ComplexDatabase
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = ComplexDatabase(os.path.join(tmp, "geo_group_asset.db"))
+            self.assertTrue(db.add_complex("아파트", "999", asset_type="APT"))
+            self.assertTrue(db.add_complex("빌라", "999", asset_type="VL"))
+            apt_id = db.get_complex_db_id("APT", "999")
+            vl_id = db.get_complex_db_id("VL", "999")
+            self.assertIsNotNone(apt_id)
+            self.assertIsNotNone(vl_id)
+            self.assertNotEqual(apt_id, vl_id)
+            self.assertIsNone(db.get_complex_db_id("APT", "000"))
+            db.close()
+
+
 if __name__ == "__main__":
     unittest.main()

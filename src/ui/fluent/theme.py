@@ -17,6 +17,11 @@ from src.ui.fluent.design_tokens import ACCENT_DARK, ACCENT_LIGHT
 
 _POLL_MS = 3000
 
+# Style-hints object we connected _on_system_scheme_changed to. Guards the
+# disconnect in _install_theme_watcher so a fresh hints object never warns
+# "Failed to disconnect".
+_watcher_hints: Any = None
+
 # User-pinned theme (explicit dark/light choice). The OS watcher must never
 # override it — otherwise Fluent nav labels/icons render with the opposite
 # theme's colors (dark-on-dark / white-on-white) and become unreadable.
@@ -105,17 +110,25 @@ def _on_system_scheme_changed(_scheme: Any = None) -> None:
 
 
 def _install_theme_watcher(app: Any) -> None:
+    global _watcher_hints
     try:
         from PySide6.QtCore import QTimer
         from PySide6.QtGui import QGuiApplication
 
         hints = QGuiApplication.styleHints()
         if hints is not None and hasattr(hints, "colorSchemeChanged"):
-            try:
-                hints.colorSchemeChanged.disconnect(_on_system_scheme_changed)
-            except Exception:
-                pass
+            # Blind disconnect warns when nothing is connected yet; only
+            # disconnect the previous hints object we connected to.
+            if _watcher_hints is not None:
+                try:
+                    _watcher_hints.colorSchemeChanged.disconnect(
+                        _on_system_scheme_changed
+                    )
+                except Exception:
+                    pass
+                _watcher_hints = None
             hints.colorSchemeChanged.connect(_on_system_scheme_changed)
+            _watcher_hints = hints
         timer = QTimer(app)
         timer.timeout.connect(sync_system_theme)
         timer.start(_POLL_MS)

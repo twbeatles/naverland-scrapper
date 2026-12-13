@@ -105,6 +105,33 @@ class ComplexDatabaseComplexGroupOpsMixin:
                 pass
             self._pool.return_connection(conn)
 
+    def get_complex_db_id(self, asset_type, complex_id):
+        """N1: (자산유형, 단지번호) → complexes 내부 id. 없으면 None."""
+        conn = self._pool.get_connection()
+        try:
+            row = (
+                conn.cursor()
+                .execute(
+                    "SELECT id FROM complexes WHERE asset_type = ? AND complex_id = ?",
+                    (
+                        self._normalize_asset_type(asset_type),
+                        str(complex_id or "").strip(),
+                    ),
+                )
+                .fetchone()
+            )
+            if row is None:
+                return None
+            try:
+                return int(row["id"])
+            except (KeyError, TypeError, ValueError):
+                return int(row[0])
+        except Exception as e:
+            logger.debug(f"단지 내부 id 조회 실패 ({asset_type}/{complex_id}): {e}")
+            return None
+        finally:
+            self._pool.return_connection(conn)
+
     def get_all_complexes(self):
         """모든 단지를 조회한다."""
         conn = self._pool.get_connection()

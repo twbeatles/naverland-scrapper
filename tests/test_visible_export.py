@@ -175,6 +175,22 @@ class TestVisibleExport(unittest.TestCase):
         got = _visible(stub)
         self.assertEqual([g["매물ID"] for g in got], ["b"])
 
+    def test_zero_rows_returns_empty_despite_source_items(self):
+        # R8: 렌더 전이라 표 행이 0개인데 데이터가 있어도 화면에 보이는 것은
+        # 없으므로 빈 목록을 반환한다. 호출자는 "조건에 맞는 매물이 없습니다".
+        items = [_item("1", "a"), _item("2", "b")]
+        stub = _Stub(items, [], hidden=())
+        self.assertEqual(_visible(stub), [])
+
+    def test_card_mode_with_compact_uses_card_filtered_data(self):
+        # R8: 카드 보기 + 묶기 + 고급 필터 조합에서도 카드의 필터 결과가
+        # 그대로 저장된다. 표 행이 따로 있어도 카드 목록을 덮어쓰지 않는다.
+        items = [_item("1", "a"), _item("2", "b"), _item("3", "c")]
+        rows = [_row_for(i) for i in items]
+        stub = _Stub(items, rows, compact=True, card_data=[_item("3", "c")])
+        got = _visible(stub)
+        self.assertEqual([g["매물ID"] for g in got], ["c"])
+
 
 if __name__ == "__main__":
     unittest.main()

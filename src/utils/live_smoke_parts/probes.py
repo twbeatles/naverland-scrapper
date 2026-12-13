@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 
 from src.core.services.article_api import (
     article_api_has_more_pages,
@@ -756,14 +757,46 @@ async def _run_geo_marker_probe(
     )
 
 
-def _run_article_lookup_probe(article_id: str) -> tuple[bool, str]:
+def _resolve_article_lookup_bounded(parser_cls, aid: str, timeout_s: float | None):
+    """Run the sync lookup on a daemon thread so a stuck browser fallback
+    cannot hang the smoke probe forever (R2: CI hung 6h here)."""
+    box: dict = {}
+
+    def _target() -> None:
+        try:
+            box["result"] = parser_cls.resolve_article_complex(aid)
+        except Exception as exc:  # noqa: BLE001 - reported as a fail line
+            box["error"] = exc
+
+    worker = threading.Thread(
+        target=_target, name="article-lookup-probe", daemon=True
+    )
+    worker.start()
+    if timeout_s is None:
+        worker.join()
+    else:
+        worker.join(timeout=max(float(timeout_s), 0.0))
+        if worker.is_alive():
+            raise TimeoutError(f"article lookup exceeded {timeout_s:g}s")
+    if "error" in box:
+        raise box["error"]
+    return box.get("result", {})
+
+
+def _run_article_lookup_probe(
+    article_id: str, *, timeout_s: float | None = 120.0
+) -> tuple[bool, str]:
     aid = str(article_id or "").strip()
     if not aid:
         return False, "[fail] [article-lookup] missing article id"
     try:
         from src.core.parser import NaverURLParser
 
-        resolved = NaverURLParser.resolve_article_complex(aid)
+        resolved = _resolve_article_lookup_bounded(
+            NaverURLParser, aid, timeout_s
+        )
+    except TimeoutError as exc:
+        return False, f"[fail] [article-lookup] {aid} -> timeout={exc}"
     except Exception as exc:
         return False, f"[fail] [article-lookup] {aid} -> exception={exc}"
     cid = (

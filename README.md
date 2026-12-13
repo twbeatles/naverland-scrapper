@@ -3,7 +3,7 @@
 [![Python Version](https://img.shields.io/badge/Python-3.15-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![UI Framework](https://img.shields.io/badge/UI-PySide6%20Fluent%20Widgets-0078D4?style=flat-square)](https://github.com/zhiyiYo/PySide6-Fluent-Widgets)
 [![Crawl Engine](https://img.shields.io/badge/Engine-Playwright%20Fast--Path-2EAD33?style=flat-square&logo=playwright&logoColor=white)](https://playwright.dev/)
-[![Version](https://img.shields.io/badge/Version-v15.16-orange?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/Version-v15.17-orange?style=flat-square)](#)
 
 **네이버 부동산 아파트·빌라 매물 수집, 가격 변동 추적, 예약 수집 및 Excel/CSV 내보내기를 지원하는 Windows 데스크톱 도구입니다.**
 
@@ -377,6 +377,8 @@ powershell -File scripts/build_local.ps1 -OneFile -Slim   # Chromium 번들 제�
 
 > 전역 Python에 `PyQt6-Fluent-Widgets`가 설치돼 있으면 spec이 빌드를 중단합니다(실행 시 `No module named 'PyQt6'` 방지). `build_local.ps1`은 전역 환경과 무관하게 `.venv-ci`만 사용합니다. 처음부터 다시 만들려면 `scripts/setup_build_env.ps1 -Recreate`.
 
+> **Windows ARM64 주의**: x86_64용 `.pyd`는 ARM64 Python에서 로드되지 않습니다(`DLL load failed`). VS Installer에서 "MSVC ARM64/ARM64EC build tools"를 설치하고 `stable-aarch64-pc-windows-msvc` 툴체인을 쓰세요(`build_local.ps1`이 ARM64 Python에서 자동 선택). Git Bash의 `link`는 coreutils라 MSVC 링커를 가리므로 포트 빌드는 PowerShell에서 실행하세요. 릴리스 EXE용 pyd는 베이스라인(`x86-64-v2`)으로 빌드됩니다.
+
 #### 빌드 커스터마이징 환경 변수
 | 환경 변수 | 기본값 | 설명 |
 |---|---|---|
@@ -396,7 +398,7 @@ python -m PyInstaller --clean --noconfirm naverland-scrapper.spec
 
 ## 🔁 GitHub CI 및 릴리스
 
-- **CI**: `.github/workflows/ci.yml` — `windows-latest`, Python 3.15 단일. `actions/checkout@v7`, `actions/setup-python@v7`, `actions/setup-node@v7` (Node 20, Pyright용)
+- **CI**: `.github/workflows/ci.yml` — `windows-latest`, Python 3.15 단일, 전체 pytest(약 7분, `timeout-minutes: 30`). `actions/checkout@v7`, `actions/setup-python@v7`, `actions/setup-node@v7` (Node 20, Pyright용)
 - **로컬 동일 검사**: `powershell -File scripts/ci_check.ps1` (`.venv-ci`가 있으면 자동으로 격리 환경 사용)
 - **테스트는 격리 환경 필수**: 전역 Python의 사용자 site-packages(`%APPDATA%\Python\...`) 에 `PyQt6-Fluent-Widgets`가 있으면 `qfluentwidgets`가 PyQt6 변종으로 잡혀 UI 테스트가 대량으로 실패합니다(`TypeError: ... 'PyQt6.QtGui.QIcon'`, `NavigationInterface ... PyQt6 ...`). 전역을 고치지 말고 격리 환경으로 실행하세요.
   ```powershell

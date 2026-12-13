@@ -10,12 +10,14 @@ from src.utils.logger import get_logger
 
 try:
     from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
     OPENPYXL_AVAILABLE = True
 except ImportError:
     Workbook = None
+    WriteOnlyCell = None
     Font = None
     PatternFill = None
     Alignment = None
@@ -242,6 +244,19 @@ class DataExporter:
         return ExportResult(False, None, self.last_error)
 
     @staticmethod
+    def _styled_write_cell(ws, value, font=None, fill=None, alignment=None):
+        if WriteOnlyCell is None:  # pragma: no cover - import guard
+            raise RuntimeError("openpyxl 라이브러리를 사용할 수 없습니다.")
+        cell = WriteOnlyCell(ws, value=value)
+        if font is not None:
+            cell.font = font
+        if fill is not None:
+            cell.fill = fill
+        if alignment is not None:
+            cell.alignment = alignment
+        return cell
+
+    @staticmethod
     def _change_to_int(value):
         if isinstance(value, int):
             return value
@@ -304,6 +319,7 @@ class DataExporter:
         if (
             not OPENPYXL_AVAILABLE
             or Workbook is None
+            or WriteOnlyCell is None
             or Font is None
             or PatternFill is None
             or Alignment is None
@@ -313,11 +329,12 @@ class DataExporter:
                 "openpyxl 라이브러리를 사용할 수 없어 Excel 저장을 수행할 수 없습니다."
             )
         try:
-            wb = Workbook()
-            ws = wb.active
-            if ws is None:
-                return self._failure("Excel 워크시트를 생성할 수 없습니다.")
-            ws.title = "매물 데이터"
+            # R6: write_only 모드로 바꾼다. 같은 값·스타일·열 너비·틀고정을
+            # 유지하면서 최대 메모리를 61MB → 1MB 수준으로 줄인다.
+            # 주의: write_only 시트는 저장 뒤 셀을 다시 읽을 수 없으므로
+            # 저장 뒤 같은 워크북을 수정하는 코드는 두지 않는다.
+            wb = Workbook(write_only=True)
+            ws = wb.create_sheet("매물 데이터")
 
             columns = self._columns_from_template(template)
 
@@ -326,13 +343,17 @@ class DataExporter:
             header_fill = PatternFill(
                 start_color="4472C4", end_color="4472C4", fill_type="solid"
             )
+            header_alignment = Alignment(horizontal="center")
 
             # 헤더 작성
-            for col, h in enumerate(columns, 1):
-                cell = ws.cell(row=1, column=col, value=h)
-                cell.font = header_font
-                cell.fill = header_fill
-                cell.alignment = Alignment(horizontal="center")
+            ws.append(
+                [
+                    self._styled_write_cell(
+                        ws, h, header_font, header_fill, header_alignment
+                    )
+                    for h in columns
+                ]
+            )
 
             # 거래유형별 색상
             trade_colors = {
@@ -356,15 +377,16 @@ class DataExporter:
 
             # 데이터 작성
             total = len(self.data)
-            for ri, item in enumerate(self.data, 2):
-                if (ri - 2) % 256 == 0:
+            for done, item in enumerate(self.data):
+                if done % 256 == 0:
                     _check_export_cancelled(
-                        should_cancel, ri - 2, total, progress_callback
+                        should_cancel, done, total, progress_callback
                     )
                 tt = item.get("거래유형", "")
                 fill = trade_colors.get(tt)
 
-                for ci, cn in enumerate(columns, 1):
+                row_cells = []
+                for cn in columns:
                     # 특수 컬럼 처리
                     if cn == "신규여부":
                         value = "🆕 신규" if item.get("is_new", False) else ""
@@ -375,7 +397,7 @@ class DataExporter:
                     else:
                         value = _sanitize_spreadsheet_value(item.get(cn, ""))
 
-                    cell = ws.cell(row=ri, column=ci, value=value)
+                    cell = WriteOnlyCell(ws, value=value)
 
                     # 스타일 적용
                     if fill:
@@ -392,6 +414,8 @@ class DataExporter:
                             cell.font = price_up_font
                         elif pc < 0:
                             cell.font = price_down_font
+                    row_cells.append(cell)
+                ws.append(row_cells)
 
             # 컬럼 너비 설정
             for col in range(1, len(columns) + 1):
@@ -453,29 +477,32 @@ class DataExporter:
         result = self.export_csv(path, template)
         return result.path if result.ok else None
 
-    def export_json(self, path):
-        """JSON으로 내보내기"""
+    def export_json(self, path, *, progress_callback=None, should_cancel=None):
+        """JSON으로 내보내기. 직렬화 뒤 한 번에 써서 스트리밍과 바이트가 같다."""
         try:
+            total = len(self.data)
+            _check_export_cancelled(should_cancel, 0, total, progress_callback)
+            payload = json.dumps(
+                {
+                    "exported_at": DateTimeHelper.now_string(),
+                    "total_count": total,
+                    "new_count": sum(
+                        1 for d in self.data if d.get("is_new", False)
+                    ),
+                    "price_change_count": sum(
+                        1 for d in self.data if d.get("price_change", 0) != 0
+                    ),
+                    "data": self.data,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            _check_export_cancelled(should_cancel, total, total, progress_callback)
             with (
                 _atomic_target(path) as tmp_path,
                 open(tmp_path, "w", encoding="utf-8") as f,
             ):
-                json.dump(
-                    {
-                        "exported_at": DateTimeHelper.now_string(),
-                        "total_count": len(self.data),
-                        "new_count": sum(
-                            1 for d in self.data if d.get("is_new", False)
-                        ),
-                        "price_change_count": sum(
-                            1 for d in self.data if d.get("price_change", 0) != 0
-                        ),
-                        "data": self.data,
-                    },
-                    f,
-                    ensure_ascii=False,
-                    indent=2,
-                )
+                f.write(payload)
             return self._success(path)
         except Exception as e:
             logger.error(f"JSON 저장 실패: {e}")

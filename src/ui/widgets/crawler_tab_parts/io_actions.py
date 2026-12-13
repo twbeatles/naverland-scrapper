@@ -139,7 +139,10 @@ class CrawlerTabIOActionsMixin:
         visible: list[dict] = []
         row_count = int(self.result_table.rowCount() or 0)
         if row_count <= 0:
-            return [dict(item) for item in source_items]
+            # R8: 표에 행이 없으면 화면에 보이는 것이 없으므로 빈 목록을
+            # 반환한다. 예전처럼 필터 결과 전체를 돌려주면 화면과 다른 파일이
+            # 만들어진다. 호출자는 "조건에 맞는 매물이 없습니다"로 안내한다.
+            return []
 
         for row in range(row_count):
             if self.result_table.isRowHidden(row):

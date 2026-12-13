@@ -24,7 +24,6 @@ $env:PYTHONNOUSERSITE = "1"
 $env:PYTHONUTF8 = "1"
 $env:PYTHONIOENCODING = "utf-8"
 $env:NAVERLAND_SKIP_PLAYWRIGHT_BROWSER_CHECK = "1"
-$env:NAVERLAND_SKIP_PLAYWRIGHT_TESTS = "1"
 $env:QT_QPA_PLATFORM = "offscreen"
 
 Write-Host "== Qt binding check =="
@@ -42,9 +41,45 @@ $env:NAVERLAND_BUNDLE_CHROMIUM = if ($Slim) { "0" } else { "1" }
 
 Write-Host "== Rust ports (fast-anything) =="
 if (Get-Command fast-anything -ErrorAction SilentlyContinue) {
-  & fast-anything build
+  # R4: ARM64 Python에는 x86_64 pyd가 로드되지 않는다("DLL load failed").
+  # VS Installer에서 "MSVC ARM64/ARM64EC build tools"를 설치하고 aarch64
+  # 툴체인을 쓴다. Git Bash의 `link`는 coreutils라 MSVC 링커를 가리므로
+  # 포트 빌드는 반드시 PowerShell(또는 VS Developer Prompt)에서 실행한다.
+  $arch = (& $venvPython -c "import platform; print(platform.machine())").Trim()
+  if ($arch -eq "ARM64") {
+    $env:RUSTUP_TOOLCHAIN = "stable-aarch64-pc-windows-msvc"
+    Write-Host "ARM64 Python detected; using RUSTUP_TOOLCHAIN=$env:RUSTUP_TOOLCHAIN"
+  }
+  # 릴리스와 같은 순서(scan → port → build). 새 클론·재스캔 뒤에는
+  # .fast/state.json이 비어 build만으로는 아무것도 빌드되지 않는다.
+  & fast-anything scan -- python .fast_probe_workload.py
   if ($LASTEXITCODE -ne 0) {
-    Write-Host "fast-anything build failed; frozen app will use pure Python fallback." -ForegroundColor Yellow
+    Write-Host "fast-anything scan failed; frozen app will use pure Python fallback." -ForegroundColor Yellow
+  } else {
+    foreach ($id in @(
+      'src.core.services.fin_land_codec.lz_decompress_from_uri',
+      'src.core.services.fin_land_codec.decode_layer_stack',
+      'src.core.services.fin_land_codec.parse_fin_map_link',
+      'src.core.services.map_geometry.build_grid_sweep_coords'
+    )) {
+      & fast-anything port $id
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host "fast-anything port $id failed; frozen app will use pure Python fallback." -ForegroundColor Yellow
+        break
+      }
+    }
+    if ($LASTEXITCODE -eq 0) {
+      & fast-anything build
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host "fast-anything build failed; frozen app will use pure Python fallback." -ForegroundColor Yellow
+      } else {
+        $pyds = @(Get-ChildItem .fast/lib -Filter 'fa_*.pyd' -ErrorAction SilentlyContinue)
+        Write-Host "Built $($pyds.Count) Rust port(s)."
+        if ($pyds.Count -eq 0) {
+          Write-Host "No built ports; frozen app will use pure Python fallback." -ForegroundColor Yellow
+        }
+      }
+    }
   }
 } else {
   Write-Host "fast-anything not found; frozen app will use pure Python fallback." -ForegroundColor Yellow

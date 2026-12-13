@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -32,6 +33,9 @@ CrawlerThread = None
 
 
 class GeoCrawlerTab(CrawlerTab):
+    # N1: 묶음에 단지를 넣으면 예약 대상 목록을 갱신한다(tab_setup에서 연결).
+    groups_updated = Signal()
+
     @staticmethod
     def _int_setting(key, default):
         raw = settings.get(key, default)
@@ -240,6 +244,18 @@ class GeoCrawlerTab(CrawlerTab):
         install_token_labels(self.discovered_table, 1, asset_label)
         outer.addWidget(self.discovered_table, 1)
 
+        # N1: 지도에서 찾은 단지를 묶음에 넣는다. 등록 확인된 행만 대상이다.
+        self.btn_discovered_to_group = QPushButton("선택한 단지를 묶음에 넣기")
+        self.btn_discovered_to_group.setObjectName("secondaryBtn")
+        self.btn_discovered_to_group.setToolTip(
+            "왼쪽에서 고른 단지를 기존 묶음에 넣습니다. "
+            "「내 단지」에 등록된 행(새로 찾음·기존)만 넣을 수 있습니다."
+        )
+        self.btn_discovered_to_group.clicked.connect(
+            self._add_discovered_to_group
+        )
+        outer.addWidget(self.btn_discovered_to_group)
+
         group.setLayout(outer)
         layout.addWidget(group, 1)
 
@@ -313,6 +329,121 @@ class GeoCrawlerTab(CrawlerTab):
         has_rows = int(table.rowCount() or 0) > 0
         placeholder.setVisible(not has_rows)
         table.setVisible(has_rows)
+        button = getattr(self, "btn_discovered_to_group", None)
+        if button is not None:
+            button.setVisible(has_rows)
+
+    # N1: 지도에서 발견한 단지 → 기존 묶음. 같은 숫자 ID의 아파트·빌라 혼동을
+    # 막기 위해 (자산유형, 단지번호)로 내부 id를 해석하고, 등록 보류 중인 행은
+    # 건너뛰어 사유를 알린다.
+    _DISCOVERED_GROUPABLE_STATUSES = frozenset({"inserted", "existing"})
+
+    def _add_discovered_to_group(self):
+        table = getattr(self, "discovered_table", None)
+        if table is None:
+            return
+        selected = sorted({index.row() for index in table.selectedIndexes()})
+        if not selected:
+            QMessageBox.information(
+                self,
+                "단지를 골라 주세요",
+                "왼쪽 「찾은 단지」에서 묶음에 넣을 단지를 먼저 고르세요.",
+            )
+            return
+        db_ids: list[int] = []
+        skipped_unregistered = 0
+        for row in selected:
+            status_item = table.item(row, 0)
+            try:
+                raw_status = str(
+                    status_item.data(Qt.ItemDataRole.UserRole)
+                    if status_item is not None
+                    else ""
+                )
+            except (AttributeError, RuntimeError, TypeError, ValueError):
+                raw_status = ""
+            asset_item = table.item(row, 1)
+            id_item = table.item(row, 3)
+            asset_type = asset_item.text() if asset_item is not None else ""
+            complex_id = id_item.text() if id_item is not None else ""
+            if raw_status not in self._DISCOVERED_GROUPABLE_STATUSES:
+                skipped_unregistered += 1
+                continue
+            try:
+                db_id = self.db.get_complex_db_id(asset_type, complex_id)
+            except Exception:
+                db_id = None
+            if db_id is None:
+                skipped_unregistered += 1
+                continue
+            db_ids.append(db_id)
+        if not db_ids:
+            QMessageBox.information(
+                self,
+                "넣을 단지가 없습니다",
+                "고른 행이 「내 단지」에 등록된 상태(새로 찾음·기존)가 아닙니다.\n"
+                "등록 보류 중인 행은 묶음에 넣을 수 없습니다.",
+            )
+            return
+        try:
+            groups = list(self.db.get_all_groups() or [])
+        except Exception:
+            groups = []
+        name_to_gid = {}
+        for group_row in groups:
+            try:
+                gid, name, _desc = group_row
+                if str(name or "").strip():
+                    name_to_gid[str(name)] = int(gid)
+            except (TypeError, ValueError):
+                continue
+        if not name_to_gid:
+            QMessageBox.information(
+                self,
+                "묶음이 없습니다",
+                "단지를 넣을 묶음을 먼저 만드세요(「단지 묶음」 탭).",
+            )
+            return
+        name, ok = QInputDialog.getItem(
+            self,
+            "묶음에 넣기",
+            f"{len(db_ids)}개 단지를 넣을 묶음:",
+            sorted(name_to_gid),
+            0,
+            False,
+        )
+        if not ok or not str(name or "").strip():
+            return
+        gid = name_to_gid[str(name)]
+        try:
+            added = int(self.db.add_complexes_to_group(gid, db_ids) or 0)
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "묶음에 넣지 못했습니다",
+                f"묶음에 단지를 넣는 중 문제가 생겼습니다.\n\n{exc}",
+            )
+            return
+        already = len(db_ids) - added
+        parts = [f"{added}건을 묶음 '{name}'에 넣었습니다."]
+        if already > 0:
+            parts.append(f"이미 들어 있던 {already}건은 그대로 둡니다.")
+        if skipped_unregistered > 0:
+            parts.append(f"미등록 {skipped_unregistered}건은 제외했습니다.")
+        message = " ".join(parts)
+        try:
+            self.status_message.emit(message)
+        except (AttributeError, RuntimeError, TypeError):
+            pass
+        show_toast = getattr(self.window(), "show_toast", None)
+        if callable(show_toast):
+            show_toast(message, toast_type="success")
+        else:
+            QMessageBox.information(self, "묶음에 넣기", f"{message}")
+        try:
+            self.groups_updated.emit()
+        except (AttributeError, RuntimeError, TypeError):
+            pass
 
     def _refresh_geo_place_label(self):
         label = getattr(self, "lbl_geo_place", None)
@@ -715,9 +846,13 @@ class GeoCrawlerTab(CrawlerTab):
             self.discovered_table.insertRow(row)
             self._discovered_row_map[dedupe_key] = row
 
-        status = str(payload.get("db_status", "") or "")
-        status = self.DISCOVERED_STATUS_LABELS.get(status, status)
-        self.discovered_table.setItem(row, 0, QTableWidgetItem(status))
+        # N1: 화면에는 한글 상태, UserRole에는 원시 상태를 둔다(묶음 추가 판단용).
+        raw_status = str(payload.get("db_status", "") or "")
+        status_item = QTableWidgetItem(
+            self.DISCOVERED_STATUS_LABELS.get(raw_status, raw_status)
+        )
+        status_item.setData(Qt.ItemDataRole.UserRole, raw_status)
+        self.discovered_table.setItem(row, 0, status_item)
         self.discovered_table.setItem(row, 1, QTableWidgetItem(asset_type))
         self.discovered_table.setItem(
             row, 2, QTableWidgetItem(str(payload.get("complex_name", "")))

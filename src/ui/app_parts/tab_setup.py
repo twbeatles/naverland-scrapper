@@ -195,6 +195,8 @@ class AppTabSetupMixin:
         tab.status_message.connect(self.status_bar.showMessage)
         tab.alert_triggered.connect(self._on_alert_triggered)
         tab.trend_requested.connect(self._open_stats_for_complex)
+        # N1: 지도 탭에서 묶음에 단지를 넣어도 예약 대상 목록을 갱신한다.
+        tab.groups_updated.connect(self._load_schedule_groups)
         return tab
 
     def _create_db_tab(self: Any):

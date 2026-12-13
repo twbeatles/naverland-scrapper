@@ -1,8 +1,8 @@
 # Mirrors .github/workflows/ci.yml locally (Windows).
 # Usage: powershell -File scripts/ci_check.ps1
 #
-# Run this before every push that touches src/ui or tests — GitHub CI fails the
-# same pyright + pytest subset steps. UI helpers that wrap QWidget (e.g.
+# Run this before every push that touches src/ui or tests — GitHub CI runs the
+# same pyright + full pytest suite. UI helpers that wrap QWidget (e.g.
 # prepare_page) must preserve concrete types (TypeVar) so attributes like
 # CrawlerTab.table_list stay visible to pyright.
 $ErrorActionPreference = "Stop"
@@ -45,42 +45,8 @@ if ($LASTEXITCODE -ne 0) {
   exit $LASTEXITCODE
 }
 
-Write-Host "== Pytest (CI subset) =="
-& $py -m pytest -q `
-  tests/test_parser_module.py `
-  tests/test_app_entry.py `
-  tests/test_main_paths.py `
-  tests/test_article_api.py `
-  tests/test_collection_integrity.py `
-  tests/test_playwright_engine_stabilization.py `
-  tests/test_response_capture_normalize.py `
-  tests/test_geo_markers_cortar.py `
-  tests/test_site_contract.py `
-  tests/test_fin_land.py `
-  tests/test_crawler_regressions.py `
-  tests/test_crawl_lock.py `
-  tests/test_paths_runtime.py `
-  tests/test_live_smoke.py `
-  tests/test_analysis.py `
-  tests/test_price_trend.py `
-  tests/test_database_module.py `
-  tests/test_ui_wiring.py `
-  tests/test_ui_runtime_smoke.py `
-  tests/test_export_module.py `
-  tests/test_rebind_methods.py `
-  tests/test_detail_fetcher.py `
-  tests/test_solid_split_facades.py `
-  tests/test_browser_pool_guard.py `
-  tests/test_update_installer.py `
-  tests/test_ci_subset_sync.py `
-  tests/test_gap_analysis.py `
-  tests/test_managers_cache.py `
-  tests/test_mojibake_scan.py `
-  tests/test_preflight.py `
-  tests/test_fluent_theme.py `
-  tests/test_requirements_pins.py `
-  tests/test_crawl_preflight.py `
-  tests/test_release_workflow.py
+Write-Host "== Pytest (full suite, same as CI) =="
+& $py -m pytest -q
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "== Preflight =="

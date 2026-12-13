@@ -68,8 +68,10 @@ def _measure(kind: str, items: list, tmp: Path) -> dict:
 
 
 def main() -> int:
-    tracemalloc.start()
-    rows: list[dict] = []
+    # R6: 시간과 메모리 측정을 분리한다. tracemalloc을 켠 채로 재면 벽시계가
+    # 5~8배 부풀려지므로(10k json 1.003s → 실제 0.135s), 판정은 순수 벽시계로
+    # 하고 최대 할당은 별도 실행에서 잰다.
+    timings: dict[tuple[int, str], tuple[float, float]] = {}
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         for count in (1000, 10000, 50000):
@@ -78,30 +80,37 @@ def main() -> int:
                 samples = []
                 for _ in range(2):
                     samples.append(_measure(kind, items, tmp_path)["elapsed_sec"])
-                current, peak = tracemalloc.get_traced_memory()
-                rows.append(
-                    {
-                        "items": count,
-                        "kind": kind,
-                        "elapsed_sec_min": min(samples),
-                        "elapsed_sec_max": max(samples),
-                        "peak_rss_like_bytes": peak,
-                        "tracemalloc_current_bytes": current,
-                    }
-                )
+                timings[(count, kind)] = (min(samples), max(samples))
                 print(
                     f"items={count} kind={kind} "
-                    f"min={min(samples):.3f}s max={max(samples):.3f}s "
-                    f"peak_alloc={peak / 1e6:.1f}MB",
+                    f"min={min(samples):.3f}s max={max(samples):.3f}s",
                     flush=True,
                 )
-    tracemalloc.stop()
+    peaks: dict[tuple[int, str], int] = {}
+    tracemalloc.start()
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            for count in (1000, 10000, 50000):
+                items = _synthetic_items(count)
+                for kind in ("csv", "json", "xlsx"):
+                    _measure(kind, items, tmp_path)
+                    _current, peak = tracemalloc.get_traced_memory()
+                    peaks[(count, kind)] = peak
+                    print(
+                        f"items={count} kind={kind} "
+                        f"peak_alloc={peak / 1e6:.1f}MB",
+                        flush=True,
+                    )
+                    tracemalloc.reset_peak()
+    finally:
+        tracemalloc.stop()
     threshold_hits = [
-        row
-        for row in rows
-        if row["items"] == 10000 and row["elapsed_sec_min"] > 0.5
+        kind
+        for (count, kind), (lo, _hi) in timings.items()
+        if count == 10000 and lo > 0.5
     ]
-    print(f"10k>500ms kinds: {[row['kind'] for row in threshold_hits] or 'none'}")
+    print(f"10k>500ms kinds (real wall clock): {threshold_hits or 'none'}")
     return 0
 
 

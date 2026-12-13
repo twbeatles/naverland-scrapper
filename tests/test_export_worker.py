@@ -64,6 +64,48 @@ class TestExportWorker(unittest.TestCase):
             self.assertEqual(worker.result, "ok")
             self.assertTrue(os.path.exists(path))
 
+    def test_json_cancel_before_start_writes_no_file(self):
+        # R6: JSON 경로도 저장 전에 취소를 확인한다.
+        from src.ui.widgets.crawler_tab_parts.export_worker import ExportWorker
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "out.json")
+            worker = ExportWorker(_items(50), "json", path)
+            worker.request_cancel()
+            worker.run()
+            self.assertEqual(worker.result, "cancelled")
+            self.assertFalse(os.path.exists(path))
+
+    def test_json_bytes_equal_streaming_form(self):
+        # R6: dumps 후 한 번 쓰기가 기존 스트리밍과 바이트가 같다.
+        import json
+
+        from src.core.export import DataExporter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "out.json")
+            items = _items(5)
+            with patch(
+                "src.core.export.DateTimeHelper.now_string",
+                return_value="2026-12-13 00:00:00",
+            ):
+                result = DataExporter(items).export_json(path)
+            self.assertTrue(result.ok)
+            with open(path, "r", encoding="utf-8") as f:
+                got = f.read()
+            expected = json.dumps(
+                {
+                    "exported_at": "2026-12-13 00:00:00",
+                    "total_count": len(items),
+                    "new_count": 0,
+                    "price_change_count": 0,
+                    "data": items,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            self.assertEqual(got, expected)
+
     def test_error_result_on_bad_path(self):
         from src.ui.widgets.crawler_tab_parts.export_worker import ExportWorker
 

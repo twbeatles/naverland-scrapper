@@ -301,13 +301,18 @@ class AppLifecycleBootstrapMixin:
         self._load_schedule_groups()
         self._load_schedule_config()
 
-        # Connect signals after loading
-        try:
-            self.stats_complex_combo.currentIndexChanged.disconnect(
-                self._on_stats_complex_changed
-            )
-        except Exception:
-            pass
+        # Connect signals after loading. A blind disconnect warns
+        # ("Failed to disconnect") when nothing is connected yet, so only
+        # disconnect a previous connection made here.
+        if getattr(self, "_stats_combo_connected", False):
+            try:
+                self.stats_complex_combo.currentIndexChanged.disconnect(
+                    self._on_stats_complex_changed
+                )
+            except Exception:
+                pass
+            self._stats_combo_connected = False
         self.stats_complex_combo.currentIndexChanged.connect(
             self._on_stats_complex_changed
         )
+        self._stats_combo_connected = True

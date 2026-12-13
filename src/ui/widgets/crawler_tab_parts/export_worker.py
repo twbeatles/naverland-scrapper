@@ -63,11 +63,16 @@ class ExportWorker(QThread):
                 else:
                     result = exporter.to_csv(self._path, self._template)
             else:
-                if self._cancel_event.is_set():
-                    raise ExportCancelled("사용자가 저장을 취소했습니다.")
+                # R6: JSON도 직렬화 전후로 취소를 확인한다(진행률은 양 끝만 보고).
                 if hasattr(exporter, "export_json"):
-                    result = exporter.export_json(self._path)
+                    result = exporter.export_json(
+                        self._path,
+                        progress_callback=self._on_progress,
+                        should_cancel=self._cancel_event.is_set,
+                    )
                 else:
+                    if self._cancel_event.is_set():
+                        raise ExportCancelled("사용자가 저장을 취소했습니다.")
                     result = exporter.to_json(self._path)
         except ExportCancelled as exc:
             self.result = "cancelled"

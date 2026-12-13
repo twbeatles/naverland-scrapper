@@ -308,13 +308,75 @@ class TestFinContractProbe(unittest.IsolatedAsyncioTestCase):
         self.assertIn("fin_article_list_invalid:429", line)
 
 
+class TestArticleLookupProbe(unittest.TestCase):
+    def test_probe_returns_fail_line_on_timeout_without_hanging(self):
+        import threading
+        import time
+
+        from src.utils.live_smoke_parts import probes as live_probes
+
+        started = time.perf_counter()
+        gate = threading.Event()
+
+        class _StuckParser:
+            @staticmethod
+            def resolve_article_complex(_aid):
+                gate.wait(timeout=30)
+
+        with patch(
+            "src.core.parser.NaverURLParser", _StuckParser
+        ):
+            ok, line = live_probes._run_article_lookup_probe(
+                "2625154515", timeout_s=0.5
+            )
+        elapsed = time.perf_counter() - started
+        self.assertFalse(ok)
+        self.assertIn("[fail] [article-lookup]", line)
+        self.assertIn("timeout=", line)
+        self.assertLess(elapsed, 10)
+
+    def test_probe_reports_resolved_complex(self):
+        from src.utils.live_smoke_parts import probes as live_probes
+
+        class _OkParser:
+            @staticmethod
+            def resolve_article_complex(_aid):
+                return {
+                    "source": "fin_article",
+                    "complex_id": "3833",
+                    "asset_type": "APT",
+                    "article_id": "2625154515",
+                }
+
+        with patch("src.core.parser.NaverURLParser", _OkParser):
+            ok, line = live_probes._run_article_lookup_probe(
+                "2625154515", timeout_s=10
+            )
+        self.assertTrue(ok)
+        self.assertIn("[ok] [article-lookup]", line)
+        self.assertIn("complex_id=3833", line)
+
+
 class TestRunLiveSmoke(unittest.TestCase):
     def test_run_live_smoke_writes_json_log_for_unexpected_failure(self):
+        # R2: the unexpected-failure path must not perform a real article
+        # lookup (urllib + Playwright fallback hung CI for 6h). The probe
+        # itself has a thread timeout, but this error-path test pins the
+        # probe to keep the failure-message assertion network-free.
         with tempfile.TemporaryDirectory() as tmp:
             log_path = os.path.join(tmp, "nested", "smoke.json")
-            with patch(
-                "src.utils.live_smoke._run_live_smoke_async",
-                side_effect=RuntimeError("boom"),
+            with (
+                patch(
+                    "src.utils.live_smoke._run_live_smoke_async",
+                    side_effect=RuntimeError("boom"),
+                ),
+                patch(
+                    "src.utils.live_smoke._run_article_lookup_probe",
+                    return_value=(
+                        False,
+                        "[fail] [article-lookup] 2625154515 -> complex_id=- asset_type=- source=-",
+                    ),
+                ),
             ):
                 ok, messages = live_smoke.run_live_smoke(
                     ["https://example.com"], json_log_path=log_path
