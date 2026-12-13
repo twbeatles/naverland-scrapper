@@ -13,7 +13,8 @@ collection-logic or pricing changes.
 - **Release supply chain is pinned and secret-scoped:** Rust ports build in a
   separate secret-free job (baseline `x86-64-v2`, `verify` gate on all four
   ports) and the signing key is visible only to the signing step.
-  `fast-anything@3.0.0`, `pytest==9.2.0`, `pyinstaller==6.22.3` are pinned.
+  `fast-anything@1.8.1` (3.0.0 changed the CLI, so it is not used),
+  `pytest==9.2.0`, `pyinstaller==6.22.3` are pinned.
 - **CI runs the full suite:** the 46-file subset list is gone — CI runs the
   whole suite (~7 min, `timeout-minutes: 30`) with a network-block guard and
   a bounded article-lookup probe, so the 6-hour hang class cannot recur.

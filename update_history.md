@@ -21,8 +21,9 @@
   `tests/conftest.py` 소켓 차단 가드(루프백 허용·`allow_network` opt-in·`pytest.ini` 마커 등록),
   article-lookup 프로브에 스레드 상한 120초(타임아웃 회귀 테스트 2건 포함).
 - R1 릴리스 보안: `build-ports` job 분리(비밀값 없음·`RUSTFLAGS` 베이스라인) → artifact 전달,
-  서명 키는 서명 step 한정, npm `@el4cteo/fast-anything@3.0.0`(확인된 최신)·
-  `pytest==9.2.0`·`pyinstaller==6.22.3` 고정, pytest 핀은 CI에도 동일 적용.
+  서명 키는 서명 step 한정, npm `@el4cteo/fast-anything@1.8.1`(v15.16 검증본;
+  3.0.0은 CLI 변경으로 제외)·`pytest==9.2.0`·`pyinstaller==6.22.3` 고정,
+  pytest 핀은 CI에도 동일 적용.
 - R3/R5: 릴리스 포트 빌드에 `RUSTFLAGS="-C target-cpu=x86-64-v2"` + `verify` 4종 게이트,
   `.fast_probe_workload.py` 입력 다양화(서로 다른 입력 47종·`scan` 정상).
   그리드 반올림(`round_ties_even`)은 문서화된 미세 차이로 유지 결정(재검증 불가 환경에서 변경 보류).

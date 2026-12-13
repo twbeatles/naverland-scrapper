@@ -58,8 +58,8 @@ x64 `.fast/lib`는 모두 원래 상태로 되돌렸다. 작업 트리는 세션
   `fast-anything scan`은 다양화된 워크로드(서로 다른 입력 47종)에서 정상 동작했다.
 - R5.3 그리드 반올림: 중간값에서만 다른 문서화된 차이로, 재검증 불가 환경(ARM64 링커 없음)에서
   `lib.rs`를 바꾸지 않고 유지를 결정했다.
-- R1: secret은 서명 step 한정. npm `@el4cteo/fast-anything@3.0.0`은 `npm view`로 존재 확인한 최신 고정
-  (로컬 cargo 1.8.2와 버전 체계가 다르다). 릴리스 dry-run은 태그 생성 전이라 미수행 — 사용자 승인 후 진행.
+- R1: secret은 서명 step 한정. npm `@el4cteo/fast-anything@1.8.1`로 고정(v15.16 검증본).
+  3.0.0(당일 공개)은 CLI가 바뀌어 scan/port가 실패하므로 제외한다.
 - R9: N1(지도 → 묶음)은 후속 작업에서 구현됐다. N2(작업환경 백업)는 계획 유지.
   `PROJECT_ENHANCEMENT_PLAN.md`는 `docs/PROJECT_ENHANCEMENT_PLAN_2026-12-12.md`로 옮겨 이력으로 뒀다.
 
