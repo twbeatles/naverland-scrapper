@@ -656,6 +656,7 @@ class TestUIWiring(unittest.TestCase):
 
         app.schedule_group_combo.clear()
         app.schedule_group_combo.addItem("테스트그룹", 10)
+        app.schedule_group_combo.setCurrentIndex(0)
         app.crawler_tab.clear_tasks()
         app.crawler_tab.add_task("기존단지", "99999")
         app.crawler_tab.crawler_thread = _RunningThread()
@@ -697,6 +698,7 @@ class TestUIWiring(unittest.TestCase):
 
         app.schedule_group_combo.clear()
         app.schedule_group_combo.addItem("테스트그룹", 10)
+        app.schedule_group_combo.setCurrentIndex(0)
         _force_complex_schedule_mode(app)
         app.crawler_tab.clear_tasks()
         app.crawler_tab.add_task("수동단지", "99999", "APT")
@@ -765,6 +767,7 @@ class TestUIWiring(unittest.TestCase):
 
         app.schedule_group_combo.clear()
         app.schedule_group_combo.addItem("테스트그룹", 11)
+        app.schedule_group_combo.setCurrentIndex(0)
         _force_complex_schedule_mode(app)
 
         def _get_setting(key, default=None):
@@ -902,6 +905,7 @@ class TestUIWiring(unittest.TestCase):
                 )
                 app.schedule_group_combo.clear()
                 app.schedule_group_combo.addItem("테스트그룹", 10)
+                app.schedule_group_combo.setCurrentIndex(0)
 
                 with (
                     patch("src.ui.app.datetime", _FixedDateTime),
@@ -967,6 +971,7 @@ class TestUIWiring(unittest.TestCase):
                 )
                 app.schedule_group_combo.clear()
                 app.schedule_group_combo.addItem("테스트그룹", 10)
+                app.schedule_group_combo.setCurrentIndex(0)
                 app.crawler_tab.crawler_thread = _RunningThread()
 
                 with patch("src.ui.app.datetime", _FixedDateTime):
@@ -1037,6 +1042,7 @@ class TestUIWiring(unittest.TestCase):
                 )
                 app.schedule_group_combo.clear()
                 app.schedule_group_combo.addItem("테스트그룹", 10)
+                app.schedule_group_combo.setCurrentIndex(0)
 
                 with (
                     patch("src.ui.app.datetime", _FixedDateTime),
@@ -1095,6 +1101,7 @@ class TestUIWiring(unittest.TestCase):
                 app_settings._settings["schedule_config"]["last_run_at"] = ""
                 app.schedule_group_combo.clear()
                 app.schedule_group_combo.addItem("테스트그룹", 10)
+                app.schedule_group_combo.setCurrentIndex(0)
                 _force_complex_schedule_mode(app)
                 app.crawler_tab.clear_tasks()
                 app.crawler_tab.add_task("기존APT", "99999", "APT")
@@ -1161,6 +1168,7 @@ class TestUIWiring(unittest.TestCase):
                 app_settings._settings["schedule_config"]["last_run_at"] = ""
                 app.schedule_group_combo.clear()
                 app.schedule_group_combo.addItem("테스트그룹", 11)
+                app.schedule_group_combo.setCurrentIndex(0)
                 _force_complex_schedule_mode(app)
                 app.crawler_tab.clear_tasks()
                 app.crawler_tab.add_task("기존APT", "99999", "APT")

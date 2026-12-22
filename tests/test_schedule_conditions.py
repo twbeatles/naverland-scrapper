@@ -220,6 +220,7 @@ class TestScheduledConditionsRun(unittest.TestCase):
         )
         if app.schedule_group_combo.count() == 0:
             app.schedule_group_combo.addItem("테스트그룹", 7)
+        app.schedule_group_combo.setCurrentIndex(0)
 
     def test_explicit_uses_stored_conditions_and_restores_manual(self):
         from src.ui.app import settings as app_settings

@@ -260,6 +260,7 @@ class TestScheduledSkipIntegration(unittest.TestCase):
             with patch.object(app_settings, "_save", return_value=None):
                 app.schedule_group_combo.clear()
                 app.schedule_group_combo.addItem("테스트그룹", 10)
+                app.schedule_group_combo.setCurrentIndex(0)
                 self.assertTrue(get_crawl_lock().try_acquire("other-tab"))
                 try:
                     with (
