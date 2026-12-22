@@ -92,7 +92,7 @@ class CrawlerTabLayoutSetupMixin:
 
         # Left panel: scrollable setup sections + an always-visible action bar.
         left_w = QWidget()
-        left_w.setMinimumWidth(340)
+        left_w.setMinimumWidth(368)
         left_outer = QVBoxLayout(left_w)
         left_outer.setContentsMargins(0, 0, SPACE_XS, 0)
         left_outer.setSpacing(SPACE_XS)

@@ -2,6 +2,7 @@ import re  # noqa: F401  # star-carried (do not remove)
 import webbrowser  # noqa: F401  # star-carried: `from src.ui.widgets.crawler_tab import *` in parts (do not remove)
 
 from PySide6.QtCore import QRegularExpression, Qt, QThread, QTimer, Signal  # noqa: F401  # Qt/QTimer/QRegularExpression star-carried (do not remove)
+from PySide6.QtGui import QColor  # noqa: F401  # star-carried (do not remove)
 from PySide6.QtWidgets import (  # noqa: F401  # QWidget used in body; rest star-carried + patch targets (do not remove)
     QAbstractItemView,
     QApplication,
@@ -162,7 +163,13 @@ class CrawlerTab(
     COL_CP = 22
     COL_BROKER_OFFICE = 23
     COL_BROKER_PHONE = 24
-    RESULT_COLUMN_COUNT = 25
+    COL_SAME_ADDR_MAX = 25
+    COL_SAME_ADDR_MIN = 26
+    COL_VERIFY_TYPE = 27
+    COL_DETAIL_ADDRESS = 28
+    COL_DIRECT_TRADE = 29
+    COL_FAVORITE = 30
+    RESULT_COLUMN_COUNT = 31
     EXTRA_COLUMN_BY_ID = {
         "confirm_date": COL_CONFIRM_DATE,
         "building": COL_BUILDING,
@@ -171,6 +178,11 @@ class CrawlerTab(
         "cp": COL_CP,
         "broker_office": COL_BROKER_OFFICE,
         "broker_phone": COL_BROKER_PHONE,
+        "same_addr_max": COL_SAME_ADDR_MAX,
+        "same_addr_min": COL_SAME_ADDR_MIN,
+        "verify_type": COL_VERIFY_TYPE,
+        "detail_address": COL_DETAIL_ADDRESS,
+        "direct_trade": COL_DIRECT_TRADE,
     }
 
     # Signals

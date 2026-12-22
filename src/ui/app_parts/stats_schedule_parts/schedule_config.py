@@ -172,10 +172,14 @@ class AppStatsScheduleConfigMixin:
         explicit_panel = getattr(self, "schedule_explicit_panel", None)
         if explicit_panel is not None:
             try:
-                explicit_panel.setVisible(
+                is_explicit = (
                     str((conditions or {}).get("policy", "manual") or "manual")
                     == "explicit"
                 )
+                explicit_panel.setVisible(is_explicit)
+                # 기존 방식일 때는 바로 아래 안내문이 같은 내용을 더 자세히 말한다.
+                if summary_label is not None:
+                    summary_label.setVisible(is_explicit)
             except (AttributeError, RuntimeError, TypeError, ValueError):
                 pass
 
@@ -455,6 +459,8 @@ class AppStatsScheduleConfigMixin:
         self._schedule_hydrating = True
         self.schedule_group_combo.blockSignals(True)
         try:
+            # 안내 문구가 있으면 Qt가 첫 항목을 자동으로 고르지 않으므로 먼저 지운다.
+            self.schedule_group_combo.setPlaceholderText("")
             self.schedule_group_combo.clear()
             for gid, name, _ in self.db.get_all_groups():
                 self.schedule_group_combo.addItem(name, gid)
@@ -473,6 +479,8 @@ class AppStatsScheduleConfigMixin:
             if not selected:
                 try:
                     self.schedule_group_combo.setCurrentIndex(-1)
+                    if self.schedule_group_combo.count() > 0:
+                        self.schedule_group_combo.setPlaceholderText("묶음을 고르세요")
                 except Exception:
                     pass
         finally:

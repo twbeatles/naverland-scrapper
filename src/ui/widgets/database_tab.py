@@ -4,7 +4,6 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
-    QHeaderView,
     QInputDialog,
     QMessageBox,
     QPushButton,
@@ -41,7 +40,11 @@ class DatabaseTab(QWidget):
     def _init_ui(self):
         from src.ui.fluent.design_tokens import SPACE_SM as _SM
         from src.ui.fluent.design_tokens import SPACE_XS as _XS
-        from src.ui.widgets.components import build_page_header, install_token_labels
+        from src.ui.widgets.components import (
+            build_page_header,
+            configure_data_table,
+            install_token_labels,
+        )
         from src.utils.ui_labels import asset_label
 
         layout = QVBoxLayout(self)
@@ -94,14 +97,17 @@ class DatabaseTab(QWidget):
         layout.addLayout(button_layout)
 
         self.table = QTableWidget()
+        self.table.setAccessibleName("내 단지 목록")
         self.table.setColumnCount(5)
         self.table.setHorizontalHeaderLabels(
             ["ID", "종류", "단지 이름", "단지 번호", "메모"]
         )
         self.table.setColumnHidden(self.COL_ID, True)
-        table_header = self.table.horizontalHeader()
-        if table_header is not None:
-            table_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        configure_data_table(
+            self.table,
+            widths={1: 100, 3: 110, 4: 260},
+            stretch=2,
+        )
         self.table.setAlternatingRowColors(True)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)

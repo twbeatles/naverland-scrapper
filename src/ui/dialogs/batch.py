@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.core.parser import NaverURLParser
+from src.ui.widgets.accessibility import apply_accessible_names
 from src.utils.helpers import get_complex_url
 from src.utils.retry_handler import RetryCancelledError
 
@@ -196,6 +197,7 @@ class URLBatchDialog(QDialog):
         self._lookup_generation = 0
         self._parsed_entries = []
         self._setup_ui()
+        apply_accessible_names(self)
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
@@ -236,6 +238,7 @@ class URLBatchDialog(QDialog):
         layout.addLayout(parse_row)
 
         self.result_table = QTableWidget()
+        self.result_table.setAccessibleName("단지 번호 확인 결과")
         self.result_table.setColumnCount(4)
         self.result_table.setHorizontalHeaderLabels(
             ["", "단지 번호", "단지 이름", "확인 결과"]

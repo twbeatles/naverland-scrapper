@@ -11,15 +11,20 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
+from src.core.services.listing_summary import price_change_of
 from src.ui.fluent.design_tokens import tint as _tint
 from src.ui.styles import COLORS
 from src.ui.widgets.components import EmptyStateWidget
 from src.utils.constants import TRADE_COLORS
 from src.utils.helpers import PriceConverter
+
+CARD_MIN_WIDTH = 244
+CARD_MAX_WIDTH = 360
 
 
 def _theme_key(is_dark: bool) -> str:
@@ -30,6 +35,24 @@ def _is_dark_theme(theme: str | None) -> bool:
     return str(theme or "dark").strip().lower() != "light"
 
 
+class _ElidedLabel(QLabel):
+    """칸보다 길면 줄임표로 줄이고, 전체 글은 툴팁으로 보여 주는 한 줄 라벨."""
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(text, parent)
+        self._full_text = text
+        self.setToolTip(text)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def resizeEvent(self, a0):
+        super().resizeEvent(a0)
+        self.setText(
+            self.fontMetrics().elidedText(
+                self._full_text, Qt.TextElideMode.ElideRight, self.width()
+            )
+        )
+
+
 class ArticleCard(QFrame):
     """매물 카드 위젯 (v13.0)"""
 
@@ -37,7 +60,6 @@ class ArticleCard(QFrame):
     favorite_toggled = Signal(str, str, str, bool)
     _CARD_STYLE_CACHE = {}
     _TYPE_STYLE_CACHE = {}
-    _PRICE_STYLE_CACHE = {}
     _FAVORITE_STYLE_CACHE = {}
 
     def __init__(self, data: dict, is_dark: bool = True, parent=None):
@@ -51,115 +73,95 @@ class ArticleCard(QFrame):
         self._setup_ui()
 
     def _apply_card_chrome(self):
-        trade_type = self.data.get("거래유형", "매매")
-        colors = TRADE_COLORS.get(trade_type, TRADE_COLORS["매매"])
+        colors = TRADE_COLORS.get(self.data.get("거래유형", "매매"), TRADE_COLORS["매매"])
         fg_color = colors["dark_fg"] if self.is_dark else colors["fg"]
-        theme_key = _theme_key(self.is_dark)
-        palette = COLORS[theme_key]
-        surface = palette.get("card_bg", "#1e1e2e" if self.is_dark else "#ffffff")
-        hover_bg = palette.get("card_bg_hover", surface)
-        border = palette.get("card_border", _tint(fg_color, 0.25))
-        hover_border = palette.get("card_border_hover", fg_color)
+        palette = COLORS[_theme_key(self.is_dark)]
         text_primary = palette["text_primary"]
-        style_key = (surface, border, hover_border, fg_color, hover_bg, text_primary)
-        card_style = self._CARD_STYLE_CACHE.get(style_key)
+        card_style = self._CARD_STYLE_CACHE.get(text_primary)
         if card_style is None:
+            # 배경과 테두리는 paintEvent가 그린다 (hover·포커스 포함).
             card_style = (
-                "QFrame#articleCard {"
-                f"background-color: {surface};"
-                f"border: 1px solid {border};"
-                f"border-top: 3px solid {fg_color};"
-                "border-radius: 12px;"
-                "padding: 12px;"
-                "}"
-                "QFrame#articleCard:hover {"
-                f"border: 1px solid {hover_border};"
-                f"border-top: 3px solid {fg_color};"
-                f"background-color: {hover_bg};"
-                "}"
+                "QFrame#articleCard { background: transparent; border: none; padding: 0; }"
                 "QFrame#articleCard QLabel {"
-                f"color: {text_primary};"
-                "background: transparent;"
-                "}"
+                f"color: {text_primary}; background: transparent; }}"
             )
-            self._CARD_STYLE_CACHE[style_key] = card_style
+            self._CARD_STYLE_CACHE[text_primary] = card_style
         self.setStyleSheet(card_style)
-        fill = QColor(surface)
-        if fill.isValid():
-            widget_palette = self.palette()
-            widget_palette.setColor(QPalette.ColorRole.Window, fill)
-            widget_palette.setColor(QPalette.ColorRole.Base, fill)
-            self.setPalette(widget_palette)
+        fill = QColor(palette["card_bg"])
+        widget_palette = self.palette()
+        widget_palette.setColor(QPalette.ColorRole.Window, fill)
+        widget_palette.setColor(QPalette.ColorRole.Base, fill)
+        self.setPalette(widget_palette)
         return fg_color, palette
 
     def paintEvent(self, a0):
-        theme_key = _theme_key(self.is_dark)
-        palette = COLORS[theme_key]
-        surface = QColor(
-            palette.get("card_bg", "#ffffff" if not self.is_dark else "#1e1e2e")
+        palette = COLORS[_theme_key(self.is_dark)]
+        hovered, focused = self.underMouse(), self.hasFocus()
+        surface = QColor(palette["card_bg_hover" if hovered else "card_bg"])
+        border = QColor(
+            palette["border_focus"]
+            if focused
+            else palette["card_border_hover" if hovered else "card_border"]
         )
-        border = QColor(palette.get("card_border", "#e2e8f0"))
+        width = 2 if focused else 1
+        inset = width / 2
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         path = QPainterPath()
-        path.addRoundedRect(rect, 12, 12)
+        path.addRoundedRect(
+            QRectF(self.rect()).adjusted(inset, inset, -inset, -inset), 8, 8
+        )
         painter.fillPath(path, surface)
-        painter.setPen(QPen(border, 1))
+        painter.setPen(QPen(border, width))
         painter.drawPath(path)
         painter.end()
 
+    def _add_line(self, layout, text: str, style: str) -> QLabel:
+        label = _ElidedLabel(text)
+        label.setStyleSheet(style)
+        layout.addWidget(label)
+        return label
+
     def _setup_ui(self):
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.setFixedSize(280, 210)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.setMinimumWidth(CARD_MIN_WIDTH)
+        self.setFixedHeight(166)
 
         fg_color, palette = self._apply_card_chrome()
         trade_type = self.data.get("거래유형", "매매")
+        secondary = palette["text_secondary"]
+        name = str(self.data.get("단지명", "") or "")
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(6)
+        layout.setContentsMargins(14, 10, 14, 12)
+        layout.setSpacing(4)
 
         top_layout = QHBoxLayout()
         type_label = QLabel(trade_type)
         type_style = self._TYPE_STYLE_CACHE.get(fg_color)
         if type_style is None:
             type_style = (
-                f"color: {fg_color}; background-color: {_tint(fg_color, 0.14)}; padding: 4px 10px; "
-                "border-radius: 999px; font-weight: 700; font-size: 11px;"
+                f"color: {fg_color}; background-color: {_tint(fg_color, 0.14)}; "
+                "padding: 2px 8px; border-radius: 4px; font-weight: 600; font-size: 12px;"
             )
             self._TYPE_STYLE_CACHE[fg_color] = type_style
         type_label.setStyleSheet(type_style)
         top_layout.addWidget(type_label)
-        top_layout.addStretch()
 
-        duplicate_count = int(self.data.get("duplicate_count", 1) or 1)
-        if duplicate_count > 1:
-            dup_badge = QLabel(f"{duplicate_count}건")
-            dup_badge.setStyleSheet(
-                "color: #06b6d4; font-weight: 700; font-size: 11px;"
-            )
-            top_layout.addWidget(dup_badge)
         if self.data.get("is_new") or self.data.get("신규여부"):
-            new_badge = QLabel("NEW")
+            new_badge = QLabel("신규")
             new_badge.setStyleSheet(
-                "color: #f59e0b; font-weight: 800; font-size: 11px;"
+                f"color: {palette['new_badge']}; font-weight: 700; font-size: 12px;"
             )
             top_layout.addWidget(new_badge)
-        price_change = self.data.get("price_change", 0)
-        if isinstance(price_change, str):
-            try:
-                price_change = int(price_change.replace(",", "").replace("만", ""))
-            except ValueError:
-                price_change = 0
-        if price_change > 0:
-            change_badge = QLabel("▲")
-            change_badge.setStyleSheet("color: #ef4444; font-weight: 800;")
-            top_layout.addWidget(change_badge)
-        elif price_change < 0:
-            change_badge = QLabel("▼")
-            change_badge.setStyleSheet("color: #22c55e; font-weight: 800;")
-            top_layout.addWidget(change_badge)
+        duplicate_count = int(self.data.get("duplicate_count", 1) or 1)
+        if duplicate_count > 1:
+            dup_badge = QLabel(f"같은 매물 {duplicate_count}건")
+            dup_badge.setStyleSheet(f"color: {secondary}; font-size: 12px;")
+            top_layout.addWidget(dup_badge)
+        top_layout.addStretch()
 
         accent = palette["accent"]
         self.fav_btn = QPushButton("")
@@ -167,21 +169,54 @@ class ArticleCard(QFrame):
         self.fav_btn.setToolTip("즐겨찾기")
         fav_style = self._FAVORITE_STYLE_CACHE.get(accent)
         if fav_style is None:
-            fav_style = f"border: none; font-size: 16px; background: transparent; color: {accent};"
+            fav_style = (
+                "QPushButton { border: 1px solid transparent; border-radius: 4px; "
+                f"padding: 0; font-size: 16px; background: transparent; color: {accent}; }}"
+                f"QPushButton:hover {{ background: {_tint(accent, 0.14)}; }}"
+                f"QPushButton:focus {{ border-color: {palette['border_focus']}; }}"
+            )
             self._FAVORITE_STYLE_CACHE[accent] = fav_style
         self.fav_btn.setStyleSheet(fav_style)
         self.set_favorite_state(bool(self.data.get("is_favorite")))
         self.fav_btn.clicked.connect(self._toggle_favorite)
         top_layout.addWidget(self.fav_btn)
-
         layout.addLayout(top_layout)
 
-        name_label = QLabel(self.data.get("단지명", ""))
-        name_label.setStyleSheet(
-            f"font-size: 14px; font-weight: 700; background: transparent; color: {palette['text_primary']};"
-        )
-        name_label.setWordWrap(True)
-        layout.addWidget(name_label)
+        self._add_line(layout, name, "font-size: 14px; font-weight: 600;")
+
+        price_text = str(self.data.get("매매가") or self.data.get("보증금") or "")
+        if self.data.get("월세"):
+            price_text += f" / {self.data.get('월세')}"
+        price_row = QHBoxLayout()
+        price_row.setSpacing(8)
+        price_label = QLabel(price_text or "가격 정보 없음")
+        price_label.setStyleSheet("font-size: 18px; font-weight: 700;")
+        price_row.addWidget(price_label)
+        change = price_change_of(self.data)
+        if change:
+            change_label = QLabel(PriceConverter.to_signed_string(change))
+            change_label.setToolTip("지난번 수집한 가격과의 차이입니다.")
+            change_color = palette["price_up" if change > 0 else "price_down"]
+            change_label.setStyleSheet(
+                f"font-size: 12px; color: {change_color}; font-weight: 600;"
+            )
+            price_row.addWidget(change_label)
+        price_row.addStretch()
+        layout.addLayout(price_row)
+
+        info_bits = []
+        area = self.data.get("면적(평)", 0)
+        if area not in (None, "", 0):
+            sqm = self.data.get("면적(㎡)")
+            info_bits.append(f"{area}평 ({sqm}㎡)" if sqm else f"{area}평")
+        if self.data.get("층/방향"):
+            info_bits.append(f"{self.data['층/방향']}")
+        if self.data.get("평당가_표시"):
+            info_bits.append(f"{self.data['평당가_표시']}")
+        if info_bits:
+            self._add_line(
+                layout, " · ".join(info_bits), f"font-size: 12px; color: {secondary};"
+            )
 
         # Lightweight one-line meta (동/타입명) — no broker phones on cards
         try:
@@ -192,73 +227,27 @@ class ArticleCard(QFrame):
             show_extra = True
         if show_extra:
             meta_bits = [
-                str(self.data.get("동", "") or "").strip(),
-                str(self.data.get("타입명", "") or "").strip(),
-                str(self.data.get("확인일", "") or "").strip(),
-                str(self.data.get("부동산상호", "") or "").strip(),
+                str(self.data.get(key, "") or "").strip()
+                for key in ("동", "타입명", "확인일", "부동산상호")
             ]
             meta_line = " · ".join(bit for bit in meta_bits if bit)
             if meta_line:
-                meta_label = QLabel(meta_line[:56])
-                meta_label.setStyleSheet(
-                    f"font-size: 11px; color: {palette['text_secondary']}; background: transparent;"
+                self._add_line(
+                    layout, meta_line, f"font-size: 12px; color: {secondary};"
                 )
-                layout.addWidget(meta_label)
 
-        price_text = self.data.get("매매가") or self.data.get("보증금") or ""
-        if self.data.get("월세"):
-            price_text += f" / {self.data.get('월세')}"
-        price_label = QLabel(price_text)
-        price_style = self._PRICE_STYLE_CACHE.get(fg_color)
-        if price_style is None:
-            price_style = f"color: {fg_color}; font-size: 17px; font-weight: 800; background: transparent;"
-            self._PRICE_STYLE_CACHE[fg_color] = price_style
-        price_label.setStyleSheet(price_style)
-        layout.addWidget(price_label)
-
-        if price_change != 0:
-            sign = "+" if price_change > 0 else "-"
-            change_text = PriceConverter.to_string(abs(price_change))
-            change_label = QLabel(f"변동 {sign}{change_text}")
-            change_color = "#ef4444" if price_change > 0 else "#22c55e"
-            change_label.setStyleSheet(
-                f"font-size: 11px; color: {change_color}; font-weight: 700; background: transparent;"
-            )
-            layout.addWidget(change_label)
-
-        area = self.data.get("면적(평)", 0)
-        floor = self.data.get("층/방향", "")
-        info_bits = [f"{area}평"] if area not in (None, "", 0) else []
-        if floor:
-            info_bits.append(str(floor))
-        info_label = QLabel(" · ".join(info_bits) if info_bits else "")
-        info_label.setStyleSheet(
-            f"font-size: 12px; color: {palette['text_secondary']}; background: transparent;"
-        )
-        if info_bits:
-            layout.addWidget(info_label)
-
-        if self.data.get("평당가_표시"):
-            pprice_label = QLabel(str(self.data.get("평당가_표시")))
-            pprice_label.setStyleSheet(
-                f"font-size: 11px; color: {palette['text_secondary']}; background: transparent;"
-            )
-            layout.addWidget(pprice_label)
-
-        feature = self.data.get("타입/특징", "")
+        feature = str(self.data.get("타입/특징", "") or "")
         if feature:
-            feature_label = QLabel(feature[:30])
-            feature_label.setStyleSheet(
-                f"font-size: 11px; color: {palette['text_secondary']}; background: transparent;"
-            )
-            feature_label.setWordWrap(True)
-            layout.addWidget(feature_label)
-
+            self._add_line(layout, feature, f"font-size: 12px; color: {secondary};")
         layout.addStretch()
+        self.setAccessibleName(f"{name} {trade_type} {price_text}".strip())
 
     def set_favorite_state(self, is_favorite: bool):
         self.data["is_favorite"] = bool(is_favorite)
         self.fav_btn.setText("★" if is_favorite else "☆")
+        self.fav_btn.setAccessibleName(
+            "즐겨찾기에서 빼기" if is_favorite else "즐겨찾기에 담기"
+        )
 
     def _toggle_favorite(self):
         article_id = self.data.get("매물ID", "")
@@ -275,6 +264,12 @@ class ArticleCard(QFrame):
             self.clicked.emit(self.data)
         if a0 is not None:
             super().mousePressEvent(a0)
+
+    def keyPressEvent(self, a0):
+        if a0 is not None and a0.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.clicked.emit(self.data)
+            return
+        super().keyPressEvent(a0)
 
 
 class CardViewWidget(QScrollArea):
@@ -295,8 +290,8 @@ class CardViewWidget(QScrollArea):
         self._search_text_norm_cache = []
         self._filtered_data = []
         self._filter_text = ""
-        self._card_width = 280
-        self._card_spacing = 15
+        self._card_width = CARD_MIN_WIDTH
+        self._card_spacing = 12
         self._page_size = 120
         self._render_cursor = 0
         self._last_columns = None
@@ -308,7 +303,8 @@ class CardViewWidget(QScrollArea):
 
         self.container = QWidget()
         self.grid_layout = QGridLayout(self.container)
-        self.grid_layout.setSpacing(15)
+        self.grid_layout.setSpacing(self._card_spacing)
+        self.grid_layout.setContentsMargins(0, 0, 0, 0)
         self.grid_layout.setAlignment(
             Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
         )
@@ -429,7 +425,18 @@ class CardViewWidget(QScrollArea):
     def _calc_columns(self) -> int:
         viewport = self.viewport()
         available = max(1, viewport.width() if viewport is not None else self.width())
-        return max(1, available // (self._card_width + self._card_spacing))
+        gap = self._card_spacing
+        return max(1, (available + gap) // (self._card_width + gap))
+
+    def _fit_card_widths(self, cards) -> None:
+        """남는 폭을 카드가 나눠 갖게 한다 (너무 넓어지지는 않게)."""
+        viewport = self.viewport()
+        available = viewport.width() if viewport is not None else self.width()
+        cols = self._calc_columns()
+        width = (available - self._card_spacing * (cols - 1)) // cols
+        width = max(self._card_width, min(CARD_MAX_WIDTH, width))
+        for card in cards:
+            card.setFixedWidth(width)
 
     def _clear_cards(self):
         self.container.setUpdatesEnabled(False)
@@ -492,6 +499,7 @@ class CardViewWidget(QScrollArea):
         for i, card in enumerate(self._cards):
             row, col = divmod(i, cols)
             self.grid_layout.addWidget(card, row, col)
+        self._fit_card_widths(self._cards)
         self._last_columns = cols
 
     def _render_next_page(self):
@@ -510,6 +518,7 @@ class CardViewWidget(QScrollArea):
                 row, col = divmod(i, cols)
                 self.grid_layout.addWidget(card, row, col)
                 self._cards.append(card)
+            self._fit_card_widths(self._cards[self._render_cursor : end])
         finally:
             self.container.setUpdatesEnabled(True)
         self._render_cursor = end
@@ -521,6 +530,8 @@ class CardViewWidget(QScrollArea):
             cols = self._calc_columns()
             if cols != self._last_columns:
                 self._relayout_rendered_cards()
+            else:
+                self._fit_card_widths(self._cards)
 
     def filter_cards(self, text: str):
         self._filter_text = text or ""

@@ -87,9 +87,8 @@ def apply_theme_surfaces(root: QWidget, theme: str) -> None:
         f"}}"
     )
     for tbl in root.findChildren(QTableWidget):
-        existing = tbl.styleSheet() or ""
-        if "QTableWidget {" not in existing:
-            tbl.setStyleSheet(table_qss)
+        # 테마를 바꿀 때마다 다시 칠한다 (예전 테마의 색이 남지 않게).
+        tbl.setStyleSheet(table_qss)
         _fill_widget(tbl, table)
 
     for frame in root.findChildren(QFrame):

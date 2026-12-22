@@ -1,8 +1,11 @@
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QCursor
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QColor, QCursor, QPalette
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QProgressBar,
@@ -74,6 +77,10 @@ class EmptyStateWidget(QWidget):
             layout.addWidget(action_btn, alignment=Qt.AlignmentFlag.AlignCenter)
             self.action_button = action_btn
 
+    def set_action_visible(self, visible: bool) -> None:
+        if self.action_button is not None:
+            self.action_button.setVisible(visible)
+
     def set_text(self, title: str, description: str = "") -> None:
         self.title_label.setText(title)
         self.desc_label.setText(description)
@@ -126,6 +133,84 @@ def install_token_labels(table, column: int, mapper) -> None:
     table.setItemDelegateForColumn(column, TokenLabelDelegate(mapper, table))
 
 
+class DataCellDelegate(QStyledItemDelegate):
+    """표 셀의 정렬과 가격 움직임 색만 담당한다 (셀 값은 바꾸지 않는다).
+
+    색을 그릴 때 정하므로 테마를 바꿔도 행을 다시 만들 필요가 없다.
+    """
+
+    def __init__(self, parent=None, *, numeric=False, signed=False, badge=False):
+        super().__init__(parent)
+        self._numeric = numeric
+        self._signed = signed
+        self._badge = badge
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        if self._numeric:
+            option.displayAlignment = (
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
+        elif self._badge:
+            option.displayAlignment = Qt.AlignmentFlag.AlignCenter
+        if not (self._signed or self._badge):
+            return
+        text = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
+        token = ""
+        if self._badge and text:
+            token = "new_badge"
+        elif text.startswith("+"):
+            token = "price_up"
+        elif text.startswith("-") and len(text) > 1:
+            token = "price_down"
+        if token:
+            from qfluentwidgets import isDarkTheme
+
+            color = QColor(COLORS["dark" if isDarkTheme() else "light"][token])
+            option.palette.setColor(QPalette.ColorRole.Text, color)
+
+
+def configure_data_table(
+    table, *, widths=None, stretch=None, numeric=(), signed=(), badge=()
+) -> None:
+    """데이터 표의 공통 모양: 열 폭, 숫자 오른쪽 정렬, 행 번호 열 숨김.
+
+    ``stretch`` 열이 남는 폭을 갖고, 나머지는 ``widths`` 로 시작해 사용자가 조절한다.
+    """
+    table.setShowGrid(False)
+    table.setWordWrap(False)
+    table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    rows = table.verticalHeader()
+    if rows is not None:
+        rows.setVisible(False)
+        rows.setDefaultSectionSize(34)
+    header = table.horizontalHeader()
+    left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+    right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+    if header is not None:
+        header.setDefaultAlignment(left)
+        header.setHighlightSections(False)
+        header.setMinimumSectionSize(36)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        if stretch is not None:
+            header.setSectionResizeMode(stretch, QHeaderView.ResizeMode.Stretch)
+    for col, width in (widths or {}).items():
+        table.setColumnWidth(col, width)
+    right_cols = set(numeric) | set(signed)
+    for col in right_cols | set(badge):
+        table.setItemDelegateForColumn(
+            col,
+            DataCellDelegate(
+                table, numeric=col in right_cols, signed=col in signed, badge=col in badge
+            ),
+        )
+        head = table.horizontalHeaderItem(col)
+        if head is not None:
+            head.setTextAlignment(
+                right if col in right_cols else Qt.AlignmentFlag.AlignCenter
+            )
+
+
 class SearchBar(QWidget):
     search_changed = Signal(str)
 
@@ -150,6 +235,11 @@ class SearchBar(QWidget):
             self.input.setClearButtonEnabled(True)
 
         self.input.textChanged.connect(lambda t: self.search_changed.emit(t))
+        self.input.setAccessibleName(placeholder)
+        for attr, name in (("searchButton", "검색"), ("clearButton", "검색어 지우기")):
+            button = getattr(self.input, attr, None)
+            if button is not None:
+                button.setAccessibleName(name)
         layout.addWidget(self.input, 1)
 
     def text(self):
@@ -191,6 +281,7 @@ class SpeedSlider(QWidget):
         self.slider.setToolTip(
             "천천히 수집할수록 네이버에서 접속이 막힐 위험이 줄어듭니다."
         )
+        self.slider.setAccessibleName("수집 속도")
         layout.addWidget(self.slider)
         self._refresh_text(self.SPEEDS[1])
 
@@ -279,7 +370,34 @@ class ColoredTableWidgetItem(QTableWidgetItem):
 
 
 class SummaryCard(QFrame):
-    """결과 요약 카드 위젯 (v15.0 — QSS 토큰 연동)"""
+    """수집 결과 건수 요약. 폭이 모자라면 두 줄로 접어 숫자가 잘리지 않게 한다."""
+
+    #: (속성 이름, 제목, 색 토큰, 설명). 색은 가격 움직임·신규에만 쓴다.
+    total_widget: QWidget
+    trade_widget: QWidget
+    jeonse_widget: QWidget
+    monthly_widget: QWidget
+    filtered_widget: QWidget
+    new_widget: QWidget
+    price_up_widget: QWidget
+    price_down_widget: QWidget
+
+    TILES = (
+        ("total_widget", "전체", "text_primary", "이번 수집에서 조건에 맞아 담은 매물 수입니다."),
+        ("trade_widget", "매매", "text_primary", ""),
+        ("jeonse_widget", "전세", "text_primary", ""),
+        ("monthly_widget", "월세", "text_primary", ""),
+        ("new_widget", "신규", "new_badge", "지난 수집에는 없다가 이번에 새로 나온 매물 수입니다."),
+        ("price_up_widget", "가격 상승", "price_up", "지난 수집보다 가격이 오른 매물 수입니다."),
+        ("price_down_widget", "가격 하락", "price_down", "지난 수집보다 가격이 내린 매물 수입니다."),
+        (
+            "filtered_widget",
+            "조건 제외",
+            "text_secondary",
+            "「조건·속도 설정」에서 정한 면적·가격 범위에 맞지 않아 담지 않은 매물 수입니다.\n"
+            "이 숫자가 크면 조건이 너무 좁은지 확인해 보세요.",
+        ),
+    )
 
     def __init__(self, parent=None, theme="dark"):
         super().__init__(parent)
@@ -287,108 +405,79 @@ class SummaryCard(QFrame):
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setAutoFillBackground(True)
-        self._theme = theme
-        layout = QHBoxLayout(self)
-        layout.setSpacing(12)
-        layout.setContentsMargins(12, 8, 12, 8)
+        self._theme = theme if theme in COLORS else "dark"
+        self._columns = 0
+        self._tiles = []
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(12, 8, 12, 8)
+        self._grid.setHorizontalSpacing(8)
+        self._grid.setVerticalSpacing(4)
+        for attr, title, _token, tip in self.TILES:
+            tile = self._create_stat_widget(title)
+            tile.setToolTip(tip)
+            setattr(self, attr, tile)
+            self._tiles.append(tile)
+        self._apply_colors()
+        self._reflow()
 
-        c = COLORS[theme]
-
-        self.total_widget = self._create_stat_widget("전체", "0건", c["accent"])
-        layout.addWidget(self.total_widget)
-
-        self.trade_widget = self._create_stat_widget("매매", "0건", c["trade_매매"])
-        layout.addWidget(self.trade_widget)
-
-        self.jeonse_widget = self._create_stat_widget("전세", "0건", c["trade_전세"])
-        layout.addWidget(self.jeonse_widget)
-
-        self.monthly_widget = self._create_stat_widget("월세", "0건", c["trade_월세"])
-        layout.addWidget(self.monthly_widget)
-
-        self.sep = QFrame()
-        self.sep.setFrameShape(QFrame.Shape.VLine)
-        self.sep.setFixedHeight(44)
-        self.sep.setStyleSheet(f"color: {c['summary_separator']};")
-        layout.addWidget(self.sep)
-
-        self.new_widget = self._create_stat_widget("신규", "0건", c["warning"])
-        layout.addWidget(self.new_widget)
-
-        self.price_up_widget = self._create_stat_widget("가격 상승", "0건", c["error"])
-        layout.addWidget(self.price_up_widget)
-
-        self.price_down_widget = self._create_stat_widget(
-            "가격 하락", "0건", c["success"]
-        )
-        layout.addWidget(self.price_down_widget)
-
-        self.filtered_widget = self._create_stat_widget(
-            "조건 제외", "0건", c["text_secondary"]
-        )
-        layout.addWidget(self.filtered_widget)
-
-        # 숫자가 무엇을 센 것인지 헷갈리지 않게 설명을 단다.
-        self.total_widget.setToolTip("이번 수집에서 조건에 맞아 담은 매물 수입니다.")
-        self.new_widget.setToolTip(
-            "지난 수집에는 없다가 이번에 새로 나온 매물 수입니다."
-        )
-        self.price_up_widget.setToolTip("지난 수집보다 가격이 오른 매물 수입니다.")
-        self.price_down_widget.setToolTip("지난 수집보다 가격이 내린 매물 수입니다.")
-        self.filtered_widget.setToolTip(
-            "「조건·속도 설정」에서 정한 면적·가격 범위에 맞지 않아 담지 않은 매물 수입니다.\n"
-            "이 숫자가 크면 조건이 너무 좁은지 확인해 보세요."
-        )
-
-        layout.addStretch()
+    def _apply_colors(self):
+        c = COLORS[self._theme]
+        for tile, (_attr, _title, token, _tip) in zip(
+            self._tiles, self.TILES, strict=True
+        ):
+            for label in tile.findChildren(QLabel):
+                if label.objectName() == "value":
+                    label.setStyleSheet(
+                        f"color: {c[token]}; font-size: 18px; font-weight: 700;"
+                    )
+                else:
+                    label.setStyleSheet(
+                        f"color: {c['text_secondary']}; font-size: 12px;"
+                    )
 
     def set_theme(self, theme):
         """테마 변경 시 호출"""
         self._theme = theme if theme in COLORS else "dark"
-        c = COLORS[self._theme]
-        self.sep.setStyleSheet(f"color: {c['summary_separator']};")
-        self._update_title_colors()
+        self._apply_colors()
 
-    def _update_title_colors(self):
-        """타이틀 레이블 색상 업데이트"""
-        c = COLORS[self._theme]
-        title_color = c["text_secondary"]
-        for widget in [
-            self.total_widget,
-            self.trade_widget,
-            self.jeonse_widget,
-            self.monthly_widget,
-            self.new_widget,
-            self.price_up_widget,
-            self.price_down_widget,
-            self.filtered_widget,
-        ]:
-            labels = widget.findChildren(QLabel)
-            for label in labels:
-                if label.objectName() != "value":
-                    label.setStyleSheet(f"color: {title_color}; font-size: 11px;")
-
-    def _create_stat_widget(self, title, value, color):
+    def _create_stat_widget(self, title):
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        layout.setContentsMargins(8, 4, 8, 4)
-        layout.setSpacing(3)
-
-        title_label = QLabel(title)
-        title_color = COLORS[self._theme]["text_secondary"]
-        title_label.setStyleSheet(
-            f"color: {title_color}; font-size: 11px; font-weight: 500;"
-        )
-        layout.addWidget(title_label)
-
-        value_label = QLabel(value)
+        layout.setContentsMargins(4, 2, 4, 2)
+        layout.setSpacing(2)
+        layout.addWidget(QLabel(title))
+        value_label = QLabel("0건")
         value_label.setObjectName("value")
-        value_label.setStyleSheet(
-            f"color: {color}; font-size: 18px; font-weight: 700; letter-spacing: -0.3px;"
-        )
         layout.addWidget(value_label)
-
         return widget
+
+    def _row_width(self, columns: int) -> int:
+        """``columns`` 열로 놓을 때 필요한 폭 (열마다 가장 넓은 타일 기준)."""
+        hints = [tile.sizeHint().width() for tile in self._tiles]
+        needed = sum(max(hints[col::columns]) for col in range(columns))
+        margins = self._grid.contentsMargins()
+        gaps = self._grid.horizontalSpacing() * (columns - 1)
+        return needed + gaps + margins.left() + margins.right()
+
+    def _reflow(self):
+        full = len(self._tiles)
+        columns = full if self.width() >= self._row_width(full) else full // 2
+        if columns == self._columns:
+            return
+        self._columns = columns
+        for index, tile in enumerate(self._tiles):
+            self._grid.addWidget(tile, *divmod(index, columns))
+        for col in range(full):
+            self._grid.setColumnStretch(col, 1 if col < columns else 0)
+        self.updateGeometry()
+
+    def minimumSizeHint(self):
+        # 한 줄 배치의 폭이 최소 폭으로 굳으면 창을 줄여도 접히지 않는다.
+        return QSize(self._row_width(len(self._tiles) // 2), self.sizeHint().height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._reflow()
 
     def update_stats(
         self,
@@ -416,6 +505,7 @@ class SummaryCard(QFrame):
         safe_set(self.new_widget, f"{new_count}건")
         safe_set(self.price_up_widget, f"{price_up}건")
         safe_set(self.price_down_widget, f"{price_down}건")
+        self._reflow()
 
     def reset(self):
         self.update_stats(0, 0, 0, 0, 0, 0, 0, 0)

@@ -114,7 +114,11 @@ class CrawlerTabFiltersSearchMixin:
             return "mid"
         if "고층" in text or "탑" in text:
             return "high"
-        m = re.search(r"(\d+)\s*층", text)
+        # 목록 API 표기는 "해당층/전체층 방향"이다. 예: "33/35 남서향", "저/25 남향"
+        m = re.match(r"\s*(저|중|고|B\d+|지하|\d+)\s*/", text, re.IGNORECASE)
+        if m and not m.group(1).isdigit():
+            return {"중": "mid", "고": "high"}.get(m.group(1), "low")
+        m = m or re.search(r"(\d+)\s*층", text)
         if not m:
             return None
         try:
@@ -254,6 +258,7 @@ class CrawlerTabFiltersSearchMixin:
 
         # Card filtering
         self._apply_card_filters(self._pending_search_text)
+        self._update_result_empty_state()
 
     def _sort_results(self: Any, criterion):
         col_map = {

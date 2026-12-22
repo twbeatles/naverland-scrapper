@@ -4,7 +4,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
-    QHeaderView,
     QInputDialog,
     QPushButton,
     QTableWidget,
@@ -13,8 +12,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.ui.widgets.components import EmptyStateWidget
-from src.utils.helpers import get_article_url
+from src.ui.widgets.components import EmptyStateWidget, configure_data_table
+from src.utils.helpers import DateTimeHelper, get_article_url
 from src.utils.logger import get_logger
 
 logger = get_logger("FavoritesTab")
@@ -62,13 +61,17 @@ class FavoritesTab(QWidget):
         layout.addLayout(header)
 
         self.table = QTableWidget()
+        self.table.setAccessibleName("즐겨찾기 매물 목록")
         self.table.setColumnCount(7)
         self.table.setHorizontalHeaderLabels(
             ["단지 이름", "거래 종류", "가격", "면적", "층/방향", "메모", "담은 날"]
         )
-        favorites_header = self.table.horizontalHeader()
-        if favorites_header is not None:
-            favorites_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        configure_data_table(
+            self.table,
+            widths={1: 80, 2: 140, 3: 80, 4: 120, 5: 220, 6: 100},
+            stretch=0,
+            numeric=(2, 3),
+        )
         self.table.setAlternatingRowColors(True)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -80,7 +83,7 @@ class FavoritesTab(QWidget):
         self.empty_label = EmptyStateWidget(
             icon="HEART",
             title="즐겨찾기한 매물이 없습니다",
-            description="수집 결과를 「카드로 보기」로 바꾼 뒤 카드의 별(☆)을 누르면 여기에 담깁니다.",
+            description="수집 결과의 표나 카드에서 별(☆)을 누르면 여기에 담깁니다.",
         )
         self.empty_label.hide()
         layout.addWidget(self.empty_label, 1)
@@ -154,7 +157,8 @@ class FavoritesTab(QWidget):
                     or fav.get("created_at")
                     or fav.get("first_seen", "")
                 )
-                self.table.setItem(row, 6, QTableWidgetItem(str(created)[:10]))
+                self.table.setItem(row, 6, 
+                    QTableWidgetItem(DateTimeHelper.utc_to_local(created)[:10]))
         finally:
             self.table.blockSignals(False)
             self.table.setUpdatesEnabled(True)

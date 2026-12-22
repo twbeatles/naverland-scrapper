@@ -78,9 +78,12 @@ class AppTabSetupMixin:
             self, showMenuButton=True, showReturnButton=False
         )
         try:
+            from src.ui.fluent.design_tokens import NAV_EXPAND_MIN_WINDOW
             from src.ui.fluent.design_tokens import NAV_EXPAND_WIDTH as _NAV_W
 
             self.navigationInterface.setExpandWidth(_NAV_W)
+            # 좁은 창에서는 아이콘만 남겨 표가 들어갈 폭을 지킨다.
+            self.navigationInterface.setMinimumExpandWidth(NAV_EXPAND_MIN_WINDOW)
         except Exception:
             pass
 
@@ -148,7 +151,7 @@ class AppTabSetupMixin:
         try:
             from PySide6.QtCore import QTimer
 
-            QTimer.singleShot(0, lambda: self.navigationInterface.expand(useAni=False))
+            QTimer.singleShot(0, self._expand_navigation_if_wide)
         except Exception:
             pass
         root.addWidget(self.navigationInterface)
@@ -156,6 +159,12 @@ class AppTabSetupMixin:
 
         self.tabs.currentChanged.connect(self._refresh_tab)
         self.tabs.setCurrentWidget(self.crawler_tab)
+
+    def _expand_navigation_if_wide(self: Any):
+        from src.ui.fluent.design_tokens import NAV_EXPAND_MIN_WINDOW
+
+        if self.width() >= NAV_EXPAND_MIN_WINDOW:
+            self.navigationInterface.expand(useAni=False)
 
     # Obsolete setup methods removed (replaced by modular widgets)
     # _setup_crawler_tab, _setup_db_tab, _setup_groups_tab removed
@@ -269,6 +278,8 @@ class AppTabSetupMixin:
         form.setHorizontalSpacing(_SM)
         form.setVerticalSpacing(_SM)
         form.setColumnStretch(2, 1)
+        label_width = 108  # 안쪽 묶음까지 입력란 시작 위치를 맞춘다
+        form.setColumnMinimumWidth(0, label_width)
 
         self.check_schedule = QCheckBox("매일 자동으로 수집하기")
         self.check_schedule.setToolTip(
@@ -299,7 +310,9 @@ class AppTabSetupMixin:
         gl = QHBoxLayout(self.schedule_group_widget)
         gl.setContentsMargins(0, 0, 0, 0)
         gl.setSpacing(_SM)
-        gl.addWidget(_label("수집할 묶음"))
+        group_label = _label("수집할 묶음")
+        group_label.setFixedWidth(label_width)
+        gl.addWidget(group_label)
         self.schedule_group_combo = QComboBox()
         self.schedule_group_combo.setMinimumWidth(200)
         self.schedule_group_combo.setToolTip("예약 시간에 수집할 단지 묶음을 고릅니다.")
@@ -313,6 +326,7 @@ class AppTabSetupMixin:
         geo_layout.setHorizontalSpacing(_SM)
         geo_layout.setVerticalSpacing(_XS)
         geo_layout.setColumnStretch(4, 1)
+        geo_layout.setColumnMinimumWidth(0, label_width)
 
         self.btn_schedule_geo_copy = QPushButton(
             "「지도로 찾기」에서 정한 위치 가져오기"
@@ -400,7 +414,7 @@ class AppTabSetupMixin:
 
         self.schedule_explicit_panel = QWidget()
         explicit_layout = QVBoxLayout(self.schedule_explicit_panel)
-        explicit_layout.setContentsMargins(0, 0, 0, 0)
+        explicit_layout.setContentsMargins(label_width + _SM, 0, 0, 0)
         explicit_layout.setSpacing(_XS)
         trade_row = QHBoxLayout()
         trade_row.setSpacing(_SM)
@@ -424,7 +438,9 @@ class AppTabSetupMixin:
         self.btn_schedule_conditions_copy.clicked.connect(
             self._copy_manual_conditions_to_schedule
         )
-        explicit_layout.addWidget(self.btn_schedule_conditions_copy)
+        explicit_layout.addWidget(
+            self.btn_schedule_conditions_copy, 0, Qt.AlignmentFlag.AlignLeft
+        )
         form.addWidget(self.schedule_explicit_panel, 6, 0, 1, 3)
 
         self.schedule_conditions_summary = QLabel("")
@@ -514,10 +530,13 @@ class AppTabSetupMixin:
         )
 
     def _setup_history_tab(self: Any):
+        from PySide6.QtWidgets import QTabWidget
+
         from src.ui.fluent.design_tokens import SPACE_SM as _SM
         from src.ui.widgets.components import (
             EmptyStateWidget,
             build_page_header,
+            configure_data_table,
             install_token_labels,
         )
         from src.utils.ui_labels import (
@@ -535,7 +554,7 @@ class AppTabSetupMixin:
         bl.addWidget(
             build_page_header(
                 "수집 기록",
-                "언제 어떤 단지를 수집했고 매물이 몇 건이었는지 보여 줍니다.",
+                "언제 어떤 단지를 수집했고 매물이 몇 건이었는지, 실행마다 어떻게 끝났는지 보여 줍니다.",
             ),
             1,
         )
@@ -546,7 +565,19 @@ class AppTabSetupMixin:
         bl.addWidget(btn_rf, 0, Qt.AlignmentFlag.AlignBottom)
         layout.addLayout(bl)
 
+        self.history_views = QTabWidget()
+        by_complex = QWidget()
+        complex_layout = QVBoxLayout(by_complex)
+        complex_layout.setContentsMargins(0, _SM, 0, 0)
+        by_run = QWidget()
+        run_layout = QVBoxLayout(by_run)
+        run_layout.setContentsMargins(0, _SM, 0, 0)
+        self.history_views.addTab(by_complex, "단지별 기록")
+        self.history_views.addTab(by_run, "실행별 기록")
+        layout.addWidget(self.history_views, 1)
+
         self.history_table = QTableWidget()
+        self.history_table.setAccessibleName("단지별 수집 기록")
         self.history_table.setColumnCount(9)
         self.history_table.setHorizontalHeaderLabels(
             [
@@ -561,9 +592,12 @@ class AppTabSetupMixin:
                 "수집 시각",
             ]
         )
-        history_header = self.history_table.horizontalHeader()
-        if history_header is not None:
-            history_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        configure_data_table(
+            self.history_table,
+            widths={1: 90, 2: 90, 4: 100, 5: 100, 6: 130, 7: 80, 8: 140},
+            stretch=0,
+            numeric=(7,),
+        )
         self.history_table.setAlternatingRowColors(True)
         self.history_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.history_table.setSelectionBehavior(
@@ -576,15 +610,10 @@ class AppTabSetupMixin:
         self.history_table.setColumnHidden(3, True)  # 엔진은 문제 진단용이라 숨긴다
         self.history_table.setToolTip("두 번 누르면 그 단지의 「시세 흐름」을 엽니다.")
         self.history_table.cellDoubleClicked.connect(self._open_stats_from_history_row)
-        layout.addWidget(self.history_table, 1)
+        complex_layout.addWidget(self.history_table, 1)
 
-        layout.addWidget(
-            build_page_header(
-                "실행 기록",
-                "수동·예약 실행마다 시작·종료, 대상과 매물 수, 통계 갱신 여부를 보여 줍니다.",
-            )
-        )
         self.run_history_table = QTableWidget()
+        self.run_history_table.setAccessibleName("실행별 수집 기록")
         self.run_history_table.setColumnCount(8)
         self.run_history_table.setHorizontalHeaderLabels(
             [
@@ -594,13 +623,16 @@ class AppTabSetupMixin:
                 "상태",
                 "대상",
                 "매물 수",
-                "통계",
+                "가격 통계",
                 "사유",
             ]
         )
-        run_header = self.run_history_table.horizontalHeader()
-        if run_header is not None:
-            run_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        configure_data_table(
+            self.run_history_table,
+            widths={0: 140, 1: 64, 2: 64, 3: 100, 4: 220, 5: 80, 6: 80},
+            stretch=7,
+            numeric=(5,),
+        )
         self.run_history_table.setAlternatingRowColors(True)
         self.run_history_table.setEditTriggers(
             QAbstractItemView.EditTrigger.NoEditTriggers
@@ -613,14 +645,21 @@ class AppTabSetupMixin:
             "행을 두 번 누르면 연결된 수집 기록 건수를 보여 줍니다."
         )
         self.run_history_table.cellDoubleClicked.connect(self._open_run_history_detail)
-        layout.addWidget(self.run_history_table, 1)
+        run_layout.addWidget(self.run_history_table, 1)
+        self.run_history_empty_label = EmptyStateWidget(
+            icon="HISTORY",
+            title="아직 실행 기록이 없습니다",
+            description="수동 수집이나 예약 수집을 한 번 실행할 때마다 한 줄씩 쌓입니다.",
+        )
+        run_layout.addWidget(self.run_history_empty_label, 1)
+        self.run_history_table.hide()
 
         self.history_empty_label = EmptyStateWidget(
             icon="HISTORY",
             title="아직 수집 기록이 없습니다",
             description="「매물 수집」이나 「지도로 찾기」에서 수집하면 여기에 기록이 쌓입니다.",
         )
-        layout.addWidget(self.history_empty_label, 1)
+        complex_layout.addWidget(self.history_empty_label, 1)
         self.history_empty_label.hide()
         history_model = self.history_table.model()
         if history_model is not None:
@@ -651,7 +690,11 @@ class AppTabSetupMixin:
         from src.core.services.price_trend import PERIOD_OPTIONS
         from src.ui.fluent.design_tokens import SPACE_SM as _SM
         from src.ui.fluent.design_tokens import SPACE_XS as _XS
-        from src.ui.widgets.components import EmptyStateWidget, build_page_header
+        from src.ui.widgets.components import (
+            EmptyStateWidget,
+            build_page_header,
+            configure_data_table,
+        )
         from src.ui.widgets.trend_summary import TrendSummaryStrip
 
         self.stats_tab = QWidget()
@@ -775,6 +818,7 @@ class AppTabSetupMixin:
         layout.addWidget(self.stats_summary)
 
         self.stats_table = QTableWidget()
+        self.stats_table.setAccessibleName("시세 기록")
         self.stats_table.setColumnCount(8)
         self.stats_table.setHorizontalHeaderLabels(
             [
@@ -788,9 +832,14 @@ class AppTabSetupMixin:
                 "직전 대비",
             ]
         )
-        stats_header = self.stats_table.horizontalHeader()
-        if stats_header is not None:
-            stats_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        configure_data_table(
+            self.stats_table,
+            widths={0: 104, 1: 80, 2: 80, 3: 124, 4: 124, 5: 124, 6: 80},
+            stretch=7,
+            numeric=(2, 3, 4, 5, 6),
+            signed=(7,),
+        )
+        self.stats_table.setMinimumHeight(110)
         self.stats_table.setAlternatingRowColors(True)
         self.stats_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.stats_table.setSelectionBehavior(
@@ -899,6 +948,12 @@ class AppTabSetupMixin:
             self.stats_splitter.addWidget(self.chart_widget)
         self.chart_placeholder.hide()
         self.chart_placeholder.deleteLater()
+        self.chart_widget.setMinimumHeight(200)
+        self.stats_splitter.setChildrenCollapsible(False)
+        # 끼워 넣은 그래프가 최소 높이로 눌리지 않게 처음 비율을 다시 준다.
+        self.stats_splitter.setStretchFactor(0, 3)
+        self.stats_splitter.setStretchFactor(1, 2)
+        self.stats_splitter.setSizes([360, 0, 240])
 
     def _ensure_dashboard_widget(self: Any):
         if self.dashboard_widget is not None:
@@ -908,6 +963,8 @@ class AppTabSetupMixin:
         self.dashboard_widget = DashboardWidget(self.db, theme=self.current_theme)
         if hasattr(self.dashboard_widget, "warning_signal"):
             self.dashboard_widget.warning_signal.connect(self._on_dashboard_warning)
+        if hasattr(self.dashboard_widget, "complex_activated"):
+            self.dashboard_widget.complex_activated.connect(self._open_stats_for_complex)
         placeholder = getattr(self, "dashboard_placeholder", None)
         if placeholder is not None:
             placeholder.hide()

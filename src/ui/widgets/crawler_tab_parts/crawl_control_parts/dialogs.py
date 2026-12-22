@@ -268,6 +268,12 @@ class CrawlerTabDialogOpsMixin:
         asset, cid = self._result_row_complex(row)
         menu = QMenu(self)
         menu.addAction("매물 페이지 열기", self._open_article_url)
+        star = self.result_table.item(row, self.COL_FAVORITE)
+        if star is not None and star.text():
+            menu.addAction(
+                "즐겨찾기에서 빼기" if star.text() == "★" else "즐겨찾기에 담기",
+                lambda: self._toggle_result_favorite(row),
+            )
         action = menu.addAction(
             "이 단지 시세 흐름 보기", lambda: self._request_trend(asset, cid)
         )

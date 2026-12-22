@@ -14,13 +14,13 @@ from src.ui.widgets.cards import ArticleCard  # noqa: F401
 
 
 class StatCard(QFrame):
-    """대시보드 KPI 카드 (Fluent-like surface)."""
+    """대시보드 KPI 카드. ``color``는 ``COLORS``의 토큰 이름이나 hex 값이다."""
 
     def __init__(
         self,
         title: str = "",
         value: str = "0",
-        color: str = "#3b82f6",
+        color: str = "text_primary",
         theme: str = "dark",
         parent=None,
     ):
@@ -33,16 +33,15 @@ class StatCard(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setAutoFillBackground(True)
-        self.setMinimumWidth(160)
-        self.setMinimumHeight(96)
+        self.setMinimumWidth(104)
 
         layout = QVBoxLayout(self)
         from src.ui.fluent.design_tokens import GROUP_GAP as _GG
         from src.ui.fluent.design_tokens import SPACE_SM as _SM
-        from src.ui.fluent.design_tokens import SPACE_XS as _XS
+        from src.ui.fluent.design_tokens import SPACE_XXS as _XXS
 
         layout.setContentsMargins(_GG, _SM, _GG, _SM)
-        layout.setSpacing(_XS)
+        layout.setSpacing(_XXS)
 
         title_label = QLabel(title)
         title_label.setObjectName("statCardTitle")
@@ -53,7 +52,6 @@ class StatCard(QFrame):
         value_label.setObjectName("statCardValue")
         layout.addWidget(value_label)
         self._value_label = value_label
-        layout.addStretch(1)
         self._apply_style()
 
     def set_value(self, text: str) -> None:
@@ -70,32 +68,25 @@ class StatCard(QFrame):
 
     def _apply_style(self) -> None:
         c = COLORS.get(self._theme, COLORS["dark"])
-        color = self._color
+        color = c.get(self._color, self._color)
         self.setStyleSheet(
             f"""
             QFrame#statCard {{
-                background-color: {c.get("stat_card_bg", c["bg_card"])};
-                border: 1px solid {color}55;
-                border-left: 4px solid {color};
-                border-radius: 12px;
-            }}
-            QFrame#statCard:hover {{
-                border: 1px solid {color}99;
-                border-left: 4px solid {color};
-                background-color: {color}18;
+                background-color: {c["stat_card_bg"]};
+                border: 1px solid {c["border_subtle"]};
+                border-radius: 8px;
             }}
             QLabel#statCardTitle {{
                 font-size: 12px;
-                font-weight: 600;
+                font-weight: 500;
                 color: {c["text_secondary"]};
                 background: transparent;
                 border: none;
             }}
             QLabel#statCardValue {{
-                font-size: 28px;
-                font-weight: 800;
+                font-size: 22px;
+                font-weight: 700;
                 color: {color};
-                letter-spacing: -0.5px;
                 background: transparent;
                 border: none;
             }}

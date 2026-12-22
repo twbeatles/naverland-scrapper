@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -26,7 +25,9 @@ from PySide6.QtWidgets import (
 )
 
 from src.core.managers import settings
+from src.ui.widgets.accessibility import apply_accessible_names
 from src.utils.constants import CRAWL_SPEED_PRESETS, SHORTCUTS
+from src.utils.helpers import PriceConverter
 from src.utils.result_columns import RESULT_EXTRA_COLUMN_DEFS
 from src.utils.ui_labels import SETTINGS_TAB_ADVANCED, SETTINGS_TAB_BASIC, asset_label
 
@@ -79,6 +80,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self._extra_column_checks: dict[str, QCheckBox] = {}
         self._setup_ui()
+        apply_accessible_names(self)
         self._load()
 
     def _setup_ui(self):
@@ -607,10 +609,14 @@ class SettingsDialog(QDialog):
 
 
 class AlertSettingDialog(QDialog):
+    PRICE_LIMIT = 9_999_999  # 만원 단위, 약 1,000억
+    DEFAULT_PRICE_MAX = {"매매": 100_000, "전세": 100_000, "월세": 300}
+
     def __init__(self, parent=None, db=None):
         super().__init__(parent)
         self.db = db
         self._setup_ui()
+        apply_accessible_names(self)
 
     @staticmethod
     def _format_alert_scope(asset_type):
@@ -661,20 +667,28 @@ class AlertSettingDialog(QDialog):
 
         add_layout.addWidget(QLabel("가격 (만원)"), 3, 0)
         self.spin_price_min = QSpinBox()
-        self.spin_price_min.setRange(0, 999999)
+        self.spin_price_min.setRange(0, self.PRICE_LIMIT)
+        self.spin_price_min.setGroupSeparatorShown(True)
         self.spin_price_min.setSingleStep(1000)
         add_layout.addWidget(self.spin_price_min, 3, 1)
         add_layout.addWidget(QLabel("~"), 3, 2)
         self.spin_price_max = QSpinBox()
-        self.spin_price_max.setRange(0, 999999)
-        self.spin_price_max.setValue(100000)
+        self.spin_price_max.setRange(0, self.PRICE_LIMIT)
+        self.spin_price_max.setGroupSeparatorShown(True)
         self.spin_price_max.setSingleStep(1000)
         add_layout.addWidget(self.spin_price_max, 3, 3)
+        self.lbl_price_preview = QLabel("")
+        self.lbl_price_preview.setObjectName("hintLabel")
+        add_layout.addWidget(self.lbl_price_preview, 4, 1, 1, 3)
+        self.spin_price_min.valueChanged.connect(self._update_price_preview)
+        self.spin_price_max.valueChanged.connect(self._update_price_preview)
+        self.combo_type.currentTextChanged.connect(self._reset_price_range)
+        self._reset_price_range(self.combo_type.currentText())
 
         btn_add = QPushButton("이 조건으로 알림 만들기")
         btn_add.setObjectName("primaryBtn")
         btn_add.clicked.connect(self._add)
-        add_layout.addWidget(btn_add, 4, 0, 1, 4)
+        add_layout.addWidget(btn_add, 5, 0, 1, 4)
         add_group.setLayout(add_layout)
         layout.addWidget(add_group)
 
@@ -682,13 +696,21 @@ class AlertSettingDialog(QDialog):
             QLabel("만들어 둔 알림 (수집할 때 조건에 맞는 매물이 나오면 알려 줍니다)")
         )
         self.table = QTableWidget()
+        self.table.setAccessibleName("가격 알림 목록")
         self.table.setColumnCount(7)
         self.table.setHorizontalHeaderLabels(
             ["단지", "주택 종류", "거래 종류", "면적", "가격", "켜기", "삭제"]
         )
-        alert_header = self.table.horizontalHeader()
-        if alert_header is not None:
-            alert_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        from src.ui.widgets.components import configure_data_table
+
+        configure_data_table(
+            self.table,
+            widths={1: 72, 2: 72, 3: 96, 4: 170, 5: 52, 6: 64},
+            stretch=0,
+        )
+        alert_rows = self.table.verticalHeader()
+        if alert_rows is not None:
+            alert_rows.setDefaultSectionSize(44)  # 행 안의 버튼 높이
         self.table.setAlternatingRowColors(True)
         layout.addWidget(self.table)
 
@@ -697,10 +719,47 @@ class AlertSettingDialog(QDialog):
         layout.addWidget(btn_close)
         self._load()
 
+    @staticmethod
+    def _format_price_range(low, high) -> str:
+        def text(value):
+            return PriceConverter.to_string(int(value)) if int(value or 0) else "0원"
+
+        return f"{text(low)} ~ {text(high)}"
+
+    def _reset_price_range(self, trade_type: str):
+        """월세는 매달 내는 금액이라 매매·전세와 자릿수가 다르다."""
+        monthly = trade_type == "월세"
+        for spin in (self.spin_price_min, self.spin_price_max):
+            spin.setSingleStep(10 if monthly else 1000)
+        self.spin_price_min.setValue(0)
+        self.spin_price_max.setValue(self.DEFAULT_PRICE_MAX.get(trade_type, 100000))
+        self._update_price_preview()
+
+    def _update_price_preview(self, *_args):
+        low, high = self.spin_price_min.value(), self.spin_price_max.value()
+        if low > high:
+            self.lbl_price_preview.setText("최저 가격이 최고 가격보다 높습니다.")
+            return
+        basis = (
+            "매달 내는 월세 기준"
+            if self.combo_type.currentText() == "월세"
+            else "호가 기준"
+        )
+        self.lbl_price_preview.setText(
+            f"{self._format_price_range(low, high)} ({basis})"
+        )
+
     def _add(self):
         if not self.db:
             return
         if self.combo_complex.count() == 0:
+            return
+        if self.spin_price_min.value() > self.spin_price_max.value():
+            QMessageBox.warning(
+                self,
+                "가격 범위를 확인해 주세요",
+                "최저 가격이 최고 가격보다 높으면 알림이 울리지 않습니다.",
+            )
             return
         data = self.combo_complex.currentData()
         if not data:
@@ -748,7 +807,7 @@ class AlertSettingDialog(QDialog):
             )
             self.table.setItem(row, 2, QTableWidgetItem(tt))
             self.table.setItem(row, 3, QTableWidgetItem(f"{amin}~{amax}평"))
-            self.table.setItem(row, 4, QTableWidgetItem(f"{pmin:,}~{pmax:,}만"))
+            self.table.setItem(row, 4, QTableWidgetItem(self._format_price_range(pmin, pmax)))
             check = QCheckBox()
             check.setChecked(enabled == 1)
             if self.db:
@@ -779,9 +838,13 @@ class ShortcutsDialog(QDialog):
         table = QTableWidget()
         table.setColumnCount(2)
         table.setHorizontalHeaderLabels(["기능", "단축키"])
-        shortcuts_header = table.horizontalHeader()
-        if shortcuts_header is not None:
-            shortcuts_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        from src.ui.widgets.components import configure_data_table
+
+        configure_data_table(
+            table,
+            widths={1: 160},
+            stretch=0,
+        )
         table.setAlternatingRowColors(True)
         shortcuts_vheader = table.verticalHeader()
         if shortcuts_vheader is not None:

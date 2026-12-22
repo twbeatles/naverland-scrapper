@@ -222,6 +222,7 @@ class CrawlerTabControlSetupMixin:
     # ── 3. 수집할 단지 ───────────────────────────────────────────────
     def _setup_complex_list_group(self: Any, layout):
         cg = QGroupBox("수집할 단지")
+        self.complex_list_group = cg
         cl = QVBoxLayout()
         cl.setSpacing(8)
 
@@ -229,7 +230,7 @@ class CrawlerTabControlSetupMixin:
         add_row = QHBoxLayout()
         add_row.setSpacing(8)
         self.btn_find_complex = QPushButton("단지 찾기")
-        self.btn_find_complex.setIcon(FIF.SEARCH.icon())
+        self.btn_find_complex.setIcon(FIF.SEARCH.qicon())
         self.btn_find_complex.setObjectName("secondaryBtn")
         self.btn_find_complex.setToolTip(
             "단지 이름이나 지역으로 검색해 목록에 추가합니다. (예: 래미안, 반포자이)"
@@ -238,7 +239,7 @@ class CrawlerTabControlSetupMixin:
         add_row.addWidget(self.btn_find_complex, 1)
 
         self.btn_load_complex = QPushButton("불러오기")
-        self.btn_load_complex.setIcon(FIF.FOLDER.icon())
+        self.btn_load_complex.setIcon(FIF.FOLDER.qicon())
         self.btn_load_complex.setObjectName("secondaryBtn")
         self.btn_load_complex.setToolTip(
             "저장해 둔 단지나 이전에 수집한 목록을 불러옵니다."
@@ -279,7 +280,7 @@ class CrawlerTabControlSetupMixin:
         self.combo_manual_asset.setToolTip("추가할 단지의 주택 종류입니다.")
         self.combo_manual_asset.setFixedWidth(88)
         btn_add = QPushButton()
-        btn_add.setIcon(FIF.ADD.icon())
+        btn_add.setIcon(FIF.ADD.qicon())
         btn_add.setObjectName("iconButton")
         btn_add.setToolTip("목록에 추가합니다. (Enter 키도 됩니다)")
         btn_add.setFixedWidth(38)
@@ -309,20 +310,15 @@ class CrawlerTabControlSetupMixin:
         self.table_list = QTableWidget()
         self.table_list.setColumnCount(3)
         self.table_list.setHorizontalHeaderLabels(["단지 이름", "단지 번호", "종류"])
-        table_list_header = self.table_list.horizontalHeader()
-        if table_list_header is not None:
-            table_list_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.table_list.setColumnWidth(1, 96)
-        self.table_list.setColumnWidth(2, 72)
+        from src.ui.widgets.components import configure_data_table
+
+        configure_data_table(self.table_list, widths={1: 96, 2: 72}, stretch=0)
         self.table_list.setMinimumHeight(140)
         self.table_list.setAlternatingRowColors(True)
         self.table_list.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
         )
         self.table_list.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        list_vheader = self.table_list.verticalHeader()
-        if list_vheader is not None:
-            list_vheader.setVisible(False)
         self.table_list.setToolTip(
             "두 번 누르면 네이버 부동산 단지 페이지를 엽니다.\n오른쪽 클릭으로 그 단지의 시세 흐름을 볼 수 있습니다."
         )
@@ -339,11 +335,11 @@ class CrawlerTabControlSetupMixin:
 
         # 목록 관리
         manage_btn = QHBoxLayout()
-        manage_btn.setSpacing(8)
+        manage_btn.setSpacing(4)
         self.lbl_list_count = QLabel("")
         self.lbl_list_count.setObjectName("countBadge")
-        manage_btn.addWidget(self.lbl_list_count)
-        manage_btn.addStretch()
+        # 개수는 묶음 제목에 붙여 보여 준다. 버튼 셋이 좁은 패널에서 잘리지 않게 한다.
+        self.lbl_list_count.setVisible(False)
         self.btn_list_save = QPushButton("내 단지에 저장")
         self.btn_list_save.setObjectName("secondaryBtn")
         self.btn_list_save.setToolTip(
@@ -365,6 +361,7 @@ class CrawlerTabControlSetupMixin:
         manage_btn.addWidget(self.btn_list_save)
         manage_btn.addWidget(self.btn_list_delete)
         manage_btn.addWidget(self.btn_list_clear)
+        manage_btn.addStretch()
         cl.addLayout(manage_btn)
 
         cg.setLayout(cl)
@@ -392,6 +389,9 @@ class CrawlerTabControlSetupMixin:
         label = getattr(self, "lbl_list_count", None)
         if label is not None:
             label.setText(f"{count}곳" if has_rows else "")
+        group = getattr(self, "complex_list_group", None)
+        if group is not None:
+            group.setTitle(f"수집할 단지 · {count}곳" if has_rows else "수집할 단지")
         # 수집 중에는 목록을 바꿔도 반영되지 않으므로 빼기·비우기를 막는다.
         editable = has_rows and not getattr(self, "_inputs_locked", False)
         btn_save = getattr(self, "btn_list_save", None)
@@ -440,7 +440,7 @@ class CrawlerTabControlSetupMixin:
         el.setContentsMargins(12, 12, 12, 12)
         el.setSpacing(8)
         self.btn_start = QPushButton("수집 시작")
-        self.btn_start.setIcon(FIF.PLAY.icon())
+        self.btn_start.setIcon(FIF.PLAY.icon(color=QColor("#ffffff")))
         self.btn_start.setObjectName("primaryBtn")
         self.btn_start.setMinimumHeight(40)
         self.btn_start.setToolTip("목록에 있는 단지의 매물을 수집합니다. (Ctrl+R)")
@@ -456,7 +456,7 @@ class CrawlerTabControlSetupMixin:
         self.btn_stop.clicked.connect(self.stop_crawling)
 
         self.btn_save = QPushButton("결과 저장")
-        self.btn_save.setIcon(FIF.SAVE.icon())
+        self.btn_save.setIcon(FIF.SAVE.qicon())
         self.btn_save.setObjectName("secondaryBtn")
         self.btn_save.setEnabled(False)
         self.btn_save.setMinimumHeight(40)

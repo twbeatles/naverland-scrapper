@@ -3,7 +3,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QGroupBox,
     QHBoxLayout,
-    QHeaderView,
     QInputDialog,
     QLabel,
     QListWidget,
@@ -39,6 +38,7 @@ class GroupTab(QWidget):
         from src.ui.widgets.components import (
             EmptyStateWidget,
             build_page_header,
+            configure_data_table,
             install_token_labels,
         )
         from src.utils.ui_labels import asset_label
@@ -119,9 +119,11 @@ class GroupTab(QWidget):
             ["ID", "종류", "단지 이름", "단지 번호", "메모"]
         )
         self.complex_table.setColumnHidden(0, True)
-        complex_header = self.complex_table.horizontalHeader()
-        if complex_header is not None:
-            complex_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        configure_data_table(
+            self.complex_table,
+            widths={1: 80, 3: 100, 4: 160},
+            stretch=2,
+        )
         self.complex_table.setAlternatingRowColors(True)
         self.complex_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.complex_table.setSelectionBehavior(

@@ -1,11 +1,17 @@
 import time
+from typing import Any, cast
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QComboBox,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -13,37 +19,58 @@ from PySide6.QtWidgets import (
 try:
     from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
     from matplotlib.figure import Figure
+    from matplotlib.ticker import MaxNLocator
 
     MATPLOTLIB_AVAILABLE = True
 except ImportError:
     FigureCanvas = None
     Figure = None
+    MaxNLocator = None
     MATPLOTLIB_AVAILABLE = False
 
 from src.core.managers import settings
+from src.core.services.listing_summary import (
+    TRADE_TYPES,
+    price_change_of,
+    stored_rows_to_items,
+    summarize_listings,
+)
 from src.ui.styles import COLORS
-from src.ui.widgets.components import EmptyStateWidget
+from src.ui.widgets.components import (
+    EmptyStateWidget,
+    NumericSortTableWidgetItem,
+    build_page_header,
+    configure_data_table,
+)
 from src.ui.widgets.dashboard_parts.cards import StatCard
 from src.utils.helpers import PriceConverter
 from src.utils.logger import get_logger
-from src.utils.plot import sanitize_text_for_matplotlib, setup_korean_font
 
 logger = get_logger("Dashboard")
 
+SUBTITLE_LIVE = "방금 수집한 매물의 요약입니다. 가격은 실거래가가 아니라 광고에 올라온 호가입니다."
+SUBTITLE_STORED = (
+    "저장된 기록에서 최근 확인된 매물의 요약입니다 (마지막 확인 {date}). "
+    "가격은 실거래가가 아니라 광고에 올라온 호가입니다."
+)
+
 
 class DashboardWidget(QWidget):
-    """통합 대시보드 (v13.0)"""
+    """거래 종류별·단지별 호가를 비교하는 요약 화면.
+
+    이번에 수집한 결과가 없으면 DB에 저장된 최근 매물로 채운다.
+    """
 
     warning_signal = Signal(str)
+    complex_activated = Signal(str, str)  # asset_type, complex_id
 
     def __init__(self, db, theme="dark", parent=None):
         super().__init__(parent)
         self.db = db
-        self._theme = theme
+        self._theme = theme if theme in COLORS else "dark"
         self._data = []
+        self._from_db = False
         self._data_revision = 0
-        self._stat_cards = []
-        self._stat_cols = None
         self._last_trade_chart_sig = None
         self._last_price_chart_sig = None
         self._stats_cache_revision = -1
@@ -54,17 +81,8 @@ class DashboardWidget(QWidget):
         self._disappeared_cache_ttl = 10.0
         self._warning_cache = {}
         self._warning_throttle_seconds = 3.0
-        self._korean_font_ok = (
-            bool(setup_korean_font()) if MATPLOTLIB_AVAILABLE else True
-        )
-        self._trade_chart_layout = None
-        self._price_chart_layout = None
-        self._trade_placeholder = None
-        self._price_placeholder = None
-        self.trade_figure = None
-        self.trade_canvas = None
-        self.price_figure = None
-        self.price_canvas = None
+        self.price_figure: Any = None
+        self.price_canvas: Any = None
         self._setup_ui()
 
     def _emit_warning(self, message: str):
@@ -82,37 +100,33 @@ class DashboardWidget(QWidget):
                 self._warning_cache.pop(key, None)
         self.warning_signal.emit(text)
 
+    # --- 화면 구성 --------------------------------------------------------
     def _setup_ui(self):
+        from src.ui.fluent.design_tokens import SPACE_SM
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        from src.ui.fluent.design_tokens import SPACE_SM as _SM
+        layout.setSpacing(SPACE_SM)
 
-        layout.setSpacing(_SM)
+        header = build_page_header("대시보드", SUBTITLE_LIVE)
+        self._subtitle = cast(QLabel, header.findChild(QLabel, "pageSubtitle"))
+        layout.addWidget(header)
 
-        title = QLabel("대시보드")
-        title.setObjectName("pageTitle")
-        layout.addWidget(title)
-        subtitle = QLabel(
-            "방금 수집한 결과를 한눈에 요약합니다. 단지별 날짜별 시세 변화는 「시세 흐름」에서 볼 수 있습니다."
-        )
-        subtitle.setObjectName("hintLabel")
-        subtitle.setWordWrap(True)
-        self._subtitle = subtitle
-        self._apply_subtitle_style()
-        layout.addWidget(subtitle)
-
-        # 통계 카드 영역 (반응형 그리드)
         self.cards_container = QWidget()
         self.cards_layout = QGridLayout(self.cards_container)
-        self.cards_layout.setSpacing(12)
+        self.cards_layout.setSpacing(SPACE_SM)
         self.cards_layout.setContentsMargins(0, 0, 0, 0)
-
-        self.total_card = self._create_stat_card("전체 매물", "0", "#3b82f6")
-        self.new_card = self._create_stat_card("신규", "0", "#22c55e")
-        self.up_card = self._create_stat_card("가격 상승", "0", "#ef4444")
-        self.down_card = self._create_stat_card("가격 하락", "0", "#10b981")
-        self.disappeared_card = self._create_stat_card("사라진 매물", "0", "#6b7280")
-
+        self.total_card = StatCard("전체 매물", "0", "text_primary", self._theme)
+        self.new_card = StatCard("신규", "0", "new_badge", self._theme)
+        self.up_card = StatCard("가격 상승", "0", "price_up", self._theme)
+        self.down_card = StatCard("가격 하락", "0", "price_down", self._theme)
+        self.disappeared_card = StatCard(
+            "사라진 매물", "0", "text_secondary", self._theme
+        )
+        self.new_card.setToolTip("이전 수집에는 없다가 가장 최근 수집에서 처음 본 매물입니다.")
+        self.disappeared_card.setToolTip(
+            "최근 수집에서 다시 보이지 않은 매물입니다. 거래 완료를 뜻하지는 않습니다."
+        )
         self._stat_cards = [
             self.total_card,
             self.new_card,
@@ -120,35 +134,83 @@ class DashboardWidget(QWidget):
             self.down_card,
             self.disappeared_card,
         ]
-        self._relayout_stats()
+        for col, card in enumerate(self._stat_cards):
+            self.cards_layout.addWidget(card, 0, col)
+            self.cards_layout.setColumnStretch(col, 1)
         layout.addWidget(self.cards_container)
 
-        # 차트 영역
-        charts_layout = QHBoxLayout()
-        charts_layout.setSpacing(12)
-
-        self.trade_chart_frame = QGroupBox("거래 종류별 매물 수")
-        self._trade_chart_layout = QVBoxLayout(self.trade_chart_frame)
-        self._trade_placeholder = QLabel("수집하면 그래프가 나타납니다.")
-        self._trade_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._trade_chart_layout.addWidget(self._trade_placeholder)
-        charts_layout.addWidget(self.trade_chart_frame)
+        middle = QHBoxLayout()
+        middle.setSpacing(SPACE_SM)
+        self.trade_chart_frame = QGroupBox("거래 종류별 호가")
+        trade_layout = QVBoxLayout(self.trade_chart_frame)
+        self.trade_table = self._make_table(
+            ["거래", "매물", "최저", "중간", "최고", "평당 중간"], len(TRADE_TYPES)
+        )
+        configure_data_table(
+            self.trade_table,
+            widths={0: 46, 1: 46},
+            numeric=(1, 2, 3, 4, 5),
+        )
+        trade_header = self.trade_table.horizontalHeader()
+        for col in range(2, 6):
+            trade_header.setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
+        self.trade_table.setMinimumHeight(148)  # 머리글과 세 줄이 스크롤 없이 보이게
+        self.trade_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.trade_table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.trade_table.setToolTip("월세 줄의 금액은 보증금이 아니라 매달 내는 월세입니다.")
+        trade_layout.addWidget(self.trade_table)
+        middle.addWidget(self.trade_chart_frame, 2)
 
         self.price_chart_frame = QGroupBox("가격대별 매물 수")
         self._price_chart_layout = QVBoxLayout(self.price_chart_frame)
-        self._price_placeholder = QLabel("수집하면 그래프가 나타납니다.")
-        self._price_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._price_chart_layout.addWidget(self._price_placeholder)
-        charts_layout.addWidget(self.price_chart_frame)
+        picker = QHBoxLayout()
+        self.price_trade_combo = QComboBox()
+        self.price_trade_combo.setAccessibleName("가격대를 볼 거래 종류")
+        self.price_trade_combo.setToolTip("가격대를 볼 거래 종류를 고릅니다.")
+        self.price_trade_combo.currentIndexChanged.connect(
+            lambda *_: self._update_price_chart()
+        )
+        picker.addWidget(self.price_trade_combo)
+        self.price_unit_label = QLabel("")
+        self.price_unit_label.setObjectName("hintLabel")
+        picker.addWidget(self.price_unit_label)
+        picker.addStretch(1)
+        self._price_chart_layout.addLayout(picker)
+        middle.addWidget(self.price_chart_frame, 1)
+        layout.addLayout(middle, 2)
 
-        layout.addLayout(charts_layout)
-
-        self.trend_frame = QGroupBox("한눈에 보기")
+        self.trend_frame = QGroupBox("단지별 비교")
         trend_layout = QVBoxLayout(self.trend_frame)
-        self.trend_label = QLabel("수집하면 요약이 나타납니다.")
+        self.complex_table = self._make_table(
+            [
+                "단지 이름",
+                "매물",
+                "매매 중간",
+                "매매 평당",
+                "전세 중간",
+                "전세가율",
+                "가격 하락",
+            ],
+            0,
+        )
+        configure_data_table(
+            self.complex_table,
+            widths={1: 60, 2: 116, 3: 116, 4: 116, 5: 80, 6: 80},
+            stretch=0,
+            numeric=(1, 2, 3, 4, 5, 6),
+        )
+        self.complex_table.setToolTip(
+            "전세가율은 전세 평당 중간값 ÷ 매매 평당 중간값입니다.\n"
+            "두 번 누르면 그 단지의 「시세 흐름」을 엽니다."
+        )
+        self.complex_table.cellDoubleClicked.connect(self._activate_complex)
+        self.complex_table.setMinimumHeight(110)
+        trend_layout.addWidget(self.complex_table, 1)
+        self.trend_label = QLabel("")
+        self.trend_label.setObjectName("hintLabel")
         self.trend_label.setWordWrap(True)
         trend_layout.addWidget(self.trend_label)
-        layout.addWidget(self.trend_frame)
+        layout.addWidget(self.trend_frame, 3)
         self.trend_frame.setVisible(bool(settings.get("show_trend_analysis", True)))
 
         self.empty_label = EmptyStateWidget(
@@ -159,45 +221,44 @@ class DashboardWidget(QWidget):
         layout.addWidget(self.empty_label, 1)
         self.empty_label.hide()
 
-        layout.addStretch()
+    @staticmethod
+    def _make_table(headers: list[str], rows: int) -> QTableWidget:
+        table = QTableWidget(rows, len(headers))
+        table.setHorizontalHeaderLabels(headers)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        return table
 
-    def _create_stat_card(self, title: str, value: str, color: str) -> StatCard:
-        return StatCard(title=title, value=value, color=color, theme=self._theme)
+    def _activate_complex(self, row: int, _column: int):
+        item = self.complex_table.item(row, 0)
+        key = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if key and key[1]:
+            self.complex_activated.emit(str(key[0]), str(key[1]))
 
-    def _ensure_chart_canvases(self):
-        if not MATPLOTLIB_AVAILABLE or Figure is None or FigureCanvas is None:
-            if self._trade_placeholder is not None:
-                self._trade_placeholder.setText(
-                    "그래프 구성요소가 없어 표시할 수 없습니다."
-                )
-            if self._price_placeholder is not None:
-                self._price_placeholder.setText(
-                    "그래프 구성요소가 없어 표시할 수 없습니다."
-                )
-            return False
-        if self.trade_canvas is not None and self.price_canvas is not None:
-            return True
+    # --- 데이터 -----------------------------------------------------------
+    def _load_stored_items(self) -> list[dict]:
+        loader = getattr(self.db, "get_stored_listings", None)
+        if not callable(loader):
+            return []
+        try:
+            return stored_rows_to_items(loader())
+        except Exception as e:
+            logger.warning(f"저장된 매물 요약 실패: {e}")
+            self._emit_warning("저장된 매물을 불러오지 못했습니다.")
+            return []
 
-        if self._trade_placeholder is not None:
-            self._trade_placeholder.deleteLater()
-            self._trade_placeholder = None
-        if self._price_placeholder is not None:
-            self._price_placeholder.deleteLater()
-            self._price_placeholder = None
-
-        if self._trade_chart_layout is not None:
-            self.trade_figure = Figure(figsize=(4, 3), facecolor="none")
-            self.trade_canvas = FigureCanvas(self.trade_figure)
-            self.trade_figure.patch.set_alpha(0)
-            self._trade_chart_layout.addWidget(self.trade_canvas)
-
-        if self._price_chart_layout is not None:
-            self.price_figure = Figure(figsize=(5, 3), facecolor="none")
-            self.price_canvas = FigureCanvas(self.price_figure)
-            self.price_figure.patch.set_alpha(0)
-            self._price_chart_layout.addWidget(self.price_canvas)
-
-        return self.trade_canvas is not None and self.price_canvas is not None
+    def set_data(self, data: list):
+        """이번에 수집한 결과를 요약한다. 비어 있으면 저장된 매물을 쓴다."""
+        self._data = list(data) if data else []
+        self._from_db = False
+        if not self._data:
+            self._data = self._load_stored_items()
+            self._from_db = bool(self._data)
+        self._data_revision += 1
+        self._stats_cache_revision = -1
+        self._stats_cache = None
+        self._disappeared_cache_revision = -1
+        self.refresh()
 
     def _build_stats_snapshot(self):
         if (
@@ -206,42 +267,20 @@ class DashboardWidget(QWidget):
         ):
             return self._stats_cache
 
-        trade_counts = {"매매": 0, "전세": 0, "월세": 0}
-        new_count = 0
-        price_up = 0
-        price_down = 0
-        prices = []
-
-        for item in self._data:
-            trade_type = item.get("거래유형", "")
-            if trade_type in trade_counts:
-                trade_counts[trade_type] += 1
-
-            if item.get("is_new") or item.get("신규여부"):
-                new_count += 1
-
-            change = item.get("price_change", item.get("가격변동", 0))
-            if isinstance(change, str):
-                try:
-                    change = int(change.replace(",", "").replace("만", ""))
-                except ValueError:
-                    change = 0
-            if change > 0:
-                price_up += 1
-            elif change < 0:
-                price_down += 1
-
-            price = PriceConverter.representative_price_int(item)
-            if price > 0:
-                prices.append(price / 10000)
-
+        by_trade, complexes = summarize_listings(self._data)
+        changes = [price_change_of(item) for item in self._data]
+        prices = [PriceConverter.representative_price_int(i) for i in self._data]
         self._stats_cache = {
             "total": len(self._data),
-            "trade_counts": trade_counts,
-            "new_count": new_count,
-            "price_up": price_up,
-            "price_down": price_down,
-            "prices": prices,
+            "trade_counts": {t: s.count for t, s in by_trade.items()},
+            "by_trade": by_trade,
+            "complexes": complexes,
+            "new_count": sum(
+                bool(i.get("is_new") or i.get("신규여부")) for i in self._data
+            ),
+            "price_up": sum(c > 0 for c in changes),
+            "price_down": sum(c < 0 for c in changes),
+            "prices": [p / 10000 for p in prices if p > 0],
         }
         self._stats_cache_revision = self._data_revision
         return self._stats_cache
@@ -298,112 +337,28 @@ class DashboardWidget(QWidget):
         self._disappeared_cache_loaded_at = now
         return disappeared
 
-    def set_data(self, data: list):
-        """대시보드 데이터 설정"""
-        self._data = list(data) if data else []
-        self._data_revision += 1
-        self._stats_cache_revision = -1
-        self._stats_cache = None
-        self._disappeared_cache_revision = -1
-        self.refresh()
-
-    def _apply_subtitle_style(self):
-        subtitle = getattr(self, "_subtitle", None)
-        if subtitle is None:
-            return
-        color = COLORS.get(self._theme, COLORS["dark"])["text_secondary"]
-        subtitle.setStyleSheet(
-            f"color: {color}; font-size: 12px; padding-bottom: 4px; background: transparent;"
-        )
-
+    # --- 표시 -------------------------------------------------------------
     def set_theme(self, theme: str):
         """테마 변경"""
         self._theme = theme if theme in COLORS else "dark"
-        self._last_trade_chart_sig = None
         self._last_price_chart_sig = None
-        self._apply_subtitle_style()
-        for card in getattr(self, "_stat_cards", []) or []:
-            if hasattr(card, "set_theme"):
-                try:
-                    card.set_theme(self._theme)
-                except Exception:
-                    pass
+        for card in self._stat_cards:
+            card.set_theme(self._theme)
         self.refresh()
 
-    @staticmethod
-    def _set_card_value(card, text: str):
-        if hasattr(card, "set_value"):
-            try:
-                card.set_value(text)
-                return
-            except Exception:
-                pass
-        child = getattr(card, "_value_label", None)
-        if child is not None:
-            child.setText(text)
-
-    def _clear_chart(self, figure, canvas, placeholder, message: str):
-        if placeholder is not None:
-            placeholder.setText(message)
-        if figure is None or canvas is None:
-            return
-        try:
-            figure.clear()
-            ax = figure.add_subplot(111)
-            ax.axis("off")
-            text_color = "white" if self._theme == "dark" else "black"
-            ax.text(0.5, 0.5, message, ha="center", va="center", color=text_color)
-            figure.tight_layout()
-            canvas.draw()
-        except Exception as e:
-            logger.debug(f"대시보드 차트 초기화 실패 (무시): {e}")
-
     def _clear_dashboard(self):
-        self._set_card_value(self.total_card, "0")
-        self._set_card_value(self.new_card, "0")
-        self._set_card_value(self.up_card, "0")
-        self._set_card_value(self.down_card, "0")
-        self._set_card_value(self.disappeared_card, "0")
+        for card in self._stat_cards:
+            card.set_value("0")
         self._last_trade_chart_sig = None
         self._last_price_chart_sig = None
-        self._clear_chart(
-            self.trade_figure,
-            self.trade_canvas,
-            self._trade_placeholder,
-            "데이터가 없습니다.",
-        )
-        self._clear_chart(
-            self.price_figure,
-            self.price_canvas,
-            self._price_placeholder,
-            "데이터가 없습니다.",
-        )
-        self.trend_label.setText(
-            "총 매물 0건\n신규 0건 · 상승 0건 · 하락 0건 · 사라짐 0건\n가장 많은 거래 종류: 없음"
-        )
+        self.complex_table.setRowCount(0)
+        self.trend_label.setText("총 매물 0건")
 
     @staticmethod
     def _dominant_trade_type(trade_counts: dict) -> str:
-        dominant_label = ""
-        dominant_count = 0
-        for label, count in trade_counts.items():
-            numeric_count = int(count or 0)
-            if numeric_count > dominant_count:
-                dominant_label = str(label)
-                dominant_count = numeric_count
-        if dominant_count <= 0:
-            return "없음"
-        return f"{dominant_label} ({dominant_count}건)"
-
-    def _trend_summary_text(self, stats: dict, disappeared_count: int) -> str:
-        return (
-            f"총 매물 {int(stats.get('total', 0) or 0)}건\n"
-            f"신규 {int(stats.get('new_count', 0) or 0)}건 · "
-            f"상승 {int(stats.get('price_up', 0) or 0)}건 · "
-            f"하락 {int(stats.get('price_down', 0) or 0)}건 · "
-            f"사라짐 {int(disappeared_count or 0)}건\n"
-            f"가장 많은 거래 종류: {self._dominant_trade_type(stats.get('trade_counts', {}))}"
-        )
+        best = max(trade_counts, key=lambda t: trade_counts[t], default="")
+        count = int(trade_counts.get(best, 0) or 0)
+        return f"{best} ({count}건)" if count > 0 else "없음"
 
     def refresh(self):
         """대시보드 새로고침"""
@@ -417,6 +372,11 @@ class DashboardWidget(QWidget):
         ):
             body.setVisible(has_data)
         self.trend_frame.setVisible(show_trend and has_data)
+        if self._from_db:
+            last_seen = max(str(i.get("마지막확인", "")) for i in self._data)
+            self._subtitle.setText(SUBTITLE_STORED.format(date=last_seen[:10] or "-"))
+        else:
+            self._subtitle.setText(SUBTITLE_LIVE)
         if not has_data:
             self._clear_dashboard()
             self.empty_label.show()
@@ -424,136 +384,138 @@ class DashboardWidget(QWidget):
         self.empty_label.hide()
 
         stats = self._build_stats_snapshot()
-        disappeared_count = self._get_disappeared_count()
-
-        self._set_card_value(self.total_card, str(stats["total"]))
-        self._set_card_value(self.new_card, str(stats["new_count"]))
-        self._set_card_value(self.up_card, str(stats["price_up"]))
-        self._set_card_value(self.down_card, str(stats["price_down"]))
-        self._set_card_value(self.disappeared_card, str(disappeared_count))
-        self.trend_label.setText(self._trend_summary_text(stats, disappeared_count))
-
-        if self._ensure_chart_canvases():
-            try:
-                self._update_trade_chart(stats["trade_counts"])
-                self._update_price_chart(stats["prices"])
-            except Exception as e:
-                logger.debug(f"차트 업데이트 실패 (무시): {e}")
-                self._emit_warning("대시보드 차트 렌더링 중 오류가 발생했습니다.")
-
-    def _calc_stat_columns(self) -> int:
-        available = max(1, self.width() - 40)
-        return max(1, available // 220)
-
-    def _relayout_stats(self):
-        cols = self._calc_stat_columns()
-        if cols == self._stat_cols and self._stat_cards:
-            return
-        self._stat_cols = cols
-        while self.cards_layout.count():
-            item = self.cards_layout.takeAt(0)
-            if item is None:
-                continue
-            w = item.widget()
-            if w:
-                w.setParent(None)
-        for i, card in enumerate(self._stat_cards):
-            row, col = divmod(i, cols)
-            self.cards_layout.addWidget(card, row, col)
-
-    def resizeEvent(self, a0):
-        super().resizeEvent(a0)
-        self._relayout_stats()
-
-    def _update_trade_chart(self, trade_counts: dict):
-        """거래유형별 파이 차트 업데이트"""
-        if self.trade_figure is None or self.trade_canvas is None:
-            return
-        signature = (
-            self._data_revision,
-            self._theme,
-            tuple(sorted((k, int(v)) for k, v in trade_counts.items())),
+        self.total_card.set_value(f"{stats['total']:,}")
+        self.new_card.set_value(f"{stats['new_count']:,}")
+        self.up_card.set_value(f"{stats['price_up']:,}")
+        self.down_card.set_value(f"{stats['price_down']:,}")
+        self.disappeared_card.set_value(f"{self._get_disappeared_count():,}")
+        self.trend_label.setText(
+            f"총 매물 {stats['total']}건 · 가장 많은 거래 종류: "
+            f"{self._dominant_trade_type(stats['trade_counts'])}"
         )
-        if signature == self._last_trade_chart_sig:
+
+        if self._last_trade_chart_sig != self._data_revision:
+            self._fill_trade_table(stats["by_trade"])
+            self._fill_complex_table(stats["complexes"])
+            self._fill_trade_combo(stats["trade_counts"])
+            self._last_trade_chart_sig = self._data_revision
+        self._update_price_chart()
+
+    @staticmethod
+    def _money_item(value) -> NumericSortTableWidgetItem:
+        amount = int(value or 0)
+        item = NumericSortTableWidgetItem(
+            PriceConverter.to_string(amount) if amount > 0 else "-"
+        )
+        item.setData(Qt.ItemDataRole.UserRole, amount)
+        return item
+
+    @staticmethod
+    def _number_item(value, text: str) -> NumericSortTableWidgetItem:
+        item = NumericSortTableWidgetItem(text)
+        item.setData(Qt.ItemDataRole.UserRole, float(value or 0))
+        return item
+
+    def _fill_trade_table(self, by_trade: dict):
+        for row, trade in enumerate(TRADE_TYPES):
+            s = by_trade[trade]
+            self.trade_table.setItem(row, 0, QTableWidgetItem(trade))
+            self.trade_table.setItem(row, 1, self._number_item(s.count, f"{s.count:,}"))
+            for col, value in ((2, s.low), (3, s.mid), (4, s.high)):
+                self.trade_table.setItem(row, col, self._money_item(value))
+            # 월세의 평당 금액은 비교 기준으로 쓰지 않으므로 비워 둔다.
+            per_pyeong = 0 if trade == "월세" else s.mid_per_pyeong
+            self.trade_table.setItem(row, 5, self._money_item(per_pyeong))
+
+    def _fill_complex_table(self, complexes: list):
+        table = self.complex_table
+        table.setSortingEnabled(False)
+        table.setRowCount(len(complexes))
+        for row, entry in enumerate(complexes):
+            sale, jeonse = entry.trade("매매"), entry.trade("전세")
+            name = QTableWidgetItem(entry.name)
+            name.setToolTip(entry.name)
+            name.setData(
+                Qt.ItemDataRole.UserRole, (entry.asset_type, entry.complex_id)
+            )
+            table.setItem(row, 0, name)
+            table.setItem(row, 1, self._number_item(entry.count, f"{entry.count:,}"))
+            table.setItem(row, 2, self._money_item(sale.mid))
+            table.setItem(row, 3, self._money_item(sale.mid_per_pyeong))
+            table.setItem(row, 4, self._money_item(jeonse.mid))
+            ratio = entry.jeonse_ratio
+            table.setItem(
+                row,
+                5,
+                self._number_item(ratio, f"{ratio:.0f}%" if ratio is not None else "-"),
+            )
+            table.setItem(
+                row,
+                6,
+                self._number_item(
+                    entry.price_down, f"{entry.price_down}건" if entry.price_down else "-"
+                ),
+            )
+        table.horizontalHeader().setSortIndicator(1, Qt.SortOrder.DescendingOrder)
+        table.setSortingEnabled(True)
+
+    def _fill_trade_combo(self, trade_counts: dict):
+        current = self.price_trade_combo.currentText()
+        available = [t for t in TRADE_TYPES if trade_counts.get(t)]
+        self.price_trade_combo.blockSignals(True)
+        self.price_trade_combo.clear()
+        self.price_trade_combo.addItems(available)
+        if current in available:
+            self.price_trade_combo.setCurrentText(current)
+        self.price_trade_combo.blockSignals(False)
+
+    def _ensure_price_canvas(self) -> bool:
+        if self.price_canvas is not None:
+            return True
+        if not MATPLOTLIB_AVAILABLE or Figure is None or FigureCanvas is None:
+            return False
+        self.price_figure = Figure(figsize=(4, 2), dpi=100, layout="constrained")
+        self.price_canvas = FigureCanvas(self.price_figure)
+        self.price_canvas.setMinimumSize(200, 110)
+        self._price_chart_layout.addWidget(self.price_canvas, 1)
+        return True
+
+    def _update_price_chart(self):
+        """고른 거래 종류 하나의 가격대별 매물 수."""
+        if not self._data or not self._ensure_price_canvas():
             return
-
-        try:
-            self.trade_figure.clear()
-            ax = self.trade_figure.add_subplot(111)
-
-            labels = []
-            sizes = []
-            colors = ["#ef4444", "#22c55e", "#3b82f6"]
-            label_map = {"매매": "Sale", "전세": "Jeonse", "월세": "Monthly"}
-
-            for label, count in trade_counts.items():
-                if count > 0:
-                    if self._korean_font_ok:
-                        display = str(label)
-                    else:
-                        display = label_map.get(
-                            str(label),
-                            sanitize_text_for_matplotlib(str(label), fallback="Type"),
-                        )
-                    labels.append(f"{display}\n({count})")
-                    sizes.append(count)
-
-            if sizes:
-                # Set text color based on theme - simplified logic
-                text_color = "white" if self._theme == "dark" else "black"
-
-                pie_result = ax.pie(
-                    sizes,
-                    labels=labels,
-                    colors=colors[: len(sizes)],
-                    autopct="%1.1f%%",
-                    startangle=90,
-                )
-                texts = pie_result[1]
-                autotexts = pie_result[2] if len(pie_result) > 2 else []
-                ax.axis("equal")
-
-                for text in texts + autotexts:
-                    text.set_color(text_color)
-
-            self.trade_figure.tight_layout()
-            self.trade_canvas.draw()
-            self._last_trade_chart_sig = signature
-        except Exception as e:
-            logger.debug(f"거래유형 차트 그리기 실패 (무시): {e}")
-            self._emit_warning("거래유형 차트 렌더링에 실패했습니다.")
-
-    def _update_price_chart(self, prices: list[float]):
-        """가격대별 히스토그램 업데이트"""
-        if self.price_figure is None or self.price_canvas is None:
-            return
-        signature = (self._data_revision, self._theme)
+        trade = self.price_trade_combo.currentText()
+        signature = (self._data_revision, self._theme, trade)
         if signature == self._last_price_chart_sig:
             return
-
+        summary = self._build_stats_snapshot()["by_trade"].get(trade)
+        prices = list(summary.prices) if summary is not None else []
+        c = COLORS[self._theme]
         try:
             self.price_figure.clear()
+            self.price_figure.set_facecolor(c["bg_card"])
             ax = self.price_figure.add_subplot(111)
-
+            ax.set_facecolor(c["bg_card"])
+            muted = "#b6b6c6" if self._theme == "dark" else "#55637a"
             if prices:
-                ax.hist(prices, bins=10, color="#3b82f6", alpha=0.7, edgecolor="white")
-                if self._korean_font_ok:
-                    ax.set_xlabel("가격 (억원)")
-                    ax.set_ylabel("매물 수")
-                else:
-                    ax.set_xlabel("Price (100M KRW)")
-                    ax.set_ylabel("Listings")
-
-                # Style update
-                text_color = "white" if self._theme == "dark" else "black"
-                ax.tick_params(colors=text_color)
-                ax.xaxis.label.set_color(text_color)
-                ax.yaxis.label.set_color(text_color)
-                for spine in ax.spines.values():
-                    spine.set_color("#555555")
-
-            self.price_figure.tight_layout()
-            self.price_canvas.draw()
+                in_eok = trade != "월세"
+                values = [p / 10000 for p in prices] if in_eok else prices
+                ax.hist(
+                    values,
+                    bins=min(12, max(4, len(set(values)))),
+                    color=c["accent"],
+                    edgecolor=c["bg_card"],
+                    linewidth=1.5,
+                )
+                unit = "억원" if in_eok else "만원"
+                self.price_unit_label.setText(f"가로 {unit} · 세로 매물 수")
+                if MaxNLocator is not None:
+                    ax.yaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
+            ax.tick_params(colors=muted, labelsize=9, length=0)
+            for name, spine in ax.spines.items():
+                spine.set_visible(name == "bottom")
+                spine.set_color(muted)
+            self.price_canvas.draw_idle()
             self._last_price_chart_sig = signature
         except Exception as e:
             logger.debug(f"가격 차트 그리기 실패 (무시): {e}")

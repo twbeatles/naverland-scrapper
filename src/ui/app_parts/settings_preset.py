@@ -6,12 +6,6 @@ if TYPE_CHECKING:
     from src.ui.app import *  # noqa: F403
 
 
-def _theme_label(token) -> str:
-    from src.utils.ui_labels import theme_label
-
-    return theme_label(token)
-
-
 class AppSettingsPresetMixin:
     if TYPE_CHECKING:
 
@@ -48,7 +42,9 @@ class AppSettingsPresetMixin:
             self.action_theme_light.setChecked(new_theme == "light")
 
         settings.set("theme", new_theme)
-        self.show_toast(f"{_theme_label(new_theme)}로 바꿨습니다.")
+        from src.utils.ui_labels import theme_label
+
+        self.show_toast(f"{theme_label(new_theme)}로 바꿨습니다.")
 
     def _show_settings(self: Any):
         dlg = SettingsDialog(self)
@@ -102,7 +98,9 @@ class AppSettingsPresetMixin:
             if hasattr(self, "action_theme_light"):
                 self.action_theme_light.setChecked(new_theme == "light")
 
-            self.show_toast(f"{_theme_label(new_theme)}로 바꿨습니다.")
+            from src.utils.ui_labels import theme_label
+
+            self.show_toast(f"{theme_label(new_theme)}로 바꿨습니다.")
 
             # 위젯 테마 업데이트
             if hasattr(self, "crawler_tab"):

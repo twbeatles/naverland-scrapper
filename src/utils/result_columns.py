@@ -42,6 +42,19 @@ EXPORT_META_COLUMN_KEYS: tuple[str, ...] = (
 )
 
 
+def result_extra_text(column_id: str, value: Any) -> str:
+    """추가 열의 화면 표시 문자열 (저장 값은 바꾸지 않는다)."""
+    text = str(value if value is not None else "").strip()
+    if column_id == "same_addr":
+        try:
+            return str(int(value or 0) or "")
+        except (TypeError, ValueError):
+            return text
+    if column_id == "direct_trade":
+        return "직거래" if text.upper() in {"Y", "TRUE", "1"} else ""
+    return "" if text == "0" else text
+
+
 def normalize_result_extra_columns(value: Any) -> list[str]:
     if value is None:
         return []

@@ -2,6 +2,7 @@
 
 import unittest
 
+from src.core.engines.playwright_engine import PlaywrightCrawlerEngine
 from src.core.engines.playwright_parts.geo_mode_parts.markers import (
     PlaywrightGeoMarkerMixin,
 )
@@ -44,6 +45,14 @@ class TestResolveCortarNo(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result, "4113510300")
         self.assertTrue(any("/api/cortars" in url for url in ctx.urls))
+
+    async def test_resolves_region_code_through_real_engine_class(self):
+        # 엔진 클래스는 mixin을 파사드 전역으로 재바인딩하므로 실제 경로로도 확인한다.
+        ctx = _FakeRequestContext(_FakeResponse(200, {"cortarNo": "4113510300"}))
+        result = await PlaywrightCrawlerEngine._resolve_cortar_no(
+            _MIXIN, ctx, lat=37.3595704, lon=127.105399, zoom=16
+        )
+        self.assertEqual(result, "4113510300")
 
     async def test_http_error_returns_empty(self):
         ctx = _FakeRequestContext(_FakeResponse(500, {}))

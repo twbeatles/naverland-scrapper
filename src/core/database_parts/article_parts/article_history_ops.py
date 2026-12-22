@@ -233,6 +233,49 @@ class ComplexDatabaseArticleHistoryOpsMixin:
         finally:
             self._pool.return_connection(conn)
 
+    def has_stored_listings(self) -> bool:
+        conn = self._pool.get_connection()
+        try:
+            row = conn.execute(
+                "SELECT 1 FROM article_history "
+                "WHERE COALESCE(status, 'active') = 'active' LIMIT 1"
+            ).fetchone()
+            return row is not None
+        except Exception as e:
+            logger.error(f"stored listings check failed: {e}")
+            return False
+        finally:
+            self._pool.return_connection(conn)
+
+    def get_stored_listings(self, limit=20000):
+        """마지막 수집까지 살아 있던 매물 (읽기 전용, 최근 확인 순)."""
+        conn = self._pool.get_connection()
+        try:
+            return (
+                conn.cursor()
+                .execute(
+                    """
+                    SELECT article_id, complex_id, complex_name, trade_type,
+                           price, price_text, area_pyeong, floor_info,
+                           feature, broker_office, broker_phone1, prev_jeonse_won,
+                           gap_amount_won, gap_ratio, first_seen, last_seen,
+                           price_change,
+                           COALESCE(NULLIF(asset_type, ''), 'APT') AS asset_type
+                    FROM article_history
+                    WHERE COALESCE(status, 'active') = 'active'
+                    ORDER BY last_seen DESC, id DESC
+                    LIMIT ?
+                    """,
+                    (int(limit),),
+                )
+                .fetchall()
+            )
+        except Exception as e:
+            logger.error(f"stored listings read failed: {e}")
+            return []
+        finally:
+            self._pool.return_connection(conn)
+
     def get_article_history_stats(self, complex_id=None, asset_type=None):
         conn = self._pool.get_connection()
         try:

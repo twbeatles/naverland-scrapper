@@ -47,6 +47,7 @@ from src.core.services.site_contract import (  # noqa: F401  # star-carried: run
     HOST_NEW,
     build_complex_overview_url,  # noqa: F401  # rebind-guard: test_playwright_engine_globals REQUIRED_GLOBALS (do not remove)
     build_complex_page_url,
+    build_cortars_url,
     build_fin_article_list_body,
     build_fin_bounded_complexes_body,
     build_fin_complex_info_url,

@@ -40,6 +40,7 @@ class TrendSummaryStrip(QFrame):
         self._titles: dict[str, QLabel] = {}
         self._values: dict[str, QLabel] = {}
         self._subs: dict[str, QLabel] = {}
+        self._boxes: list[QWidget] = []
         specs = (
             ("latest", "최근 평균", "가장 최근 기록일의 평균 가격입니다."),
             (
@@ -70,6 +71,7 @@ class TrendSummaryStrip(QFrame):
             v.addWidget(sub)
             self._titles[key], self._values[key], self._subs[key] = t, val, sub
             layout.addWidget(box)
+            self._boxes.append(box)
         layout.addStretch(1)
 
         self.hint_label = QLabel("")
@@ -86,9 +88,9 @@ class TrendSummaryStrip(QFrame):
     def _direction_color(self, direction: int) -> str:
         c = COLORS[self._theme]
         if direction > 0:
-            return c["error_light"]
+            return c["price_up"]
         if direction < 0:
-            return c["trade_월세"]
+            return c["price_down"]
         return c["text_primary"]
 
     def _apply_colors(self) -> None:
@@ -115,7 +117,13 @@ class TrendSummaryStrip(QFrame):
         self._subs[key].setText(sub)
         self._directions[key] = direction
 
+    def _show_boxes(self, visible: bool) -> None:
+        for box in self._boxes:
+            box.setVisible(visible)
+
     def clear(self, hint: str = "") -> None:
+        # 요약할 값이 없으면 "-"만 늘어놓지 않고 안내 한 줄만 보여 준다.
+        self._show_boxes(False)
         for key in self.KEYS:
             self._set(key, "-")
         self.hint_label.setText(hint)
@@ -126,6 +134,7 @@ class TrendSummaryStrip(QFrame):
         if summary is None:
             self.clear(hint or "요약할 가격 기록이 없습니다.")
             return
+        self._show_boxes(True)
         to_s = PriceConverter.to_string
         self._set(
             "latest",

@@ -32,6 +32,7 @@ class CrawlerTabCardSyncMixin:
             self.btn_view_mode.setText("카드로 보기")
             self.view_stack.setCurrentWidget(self.result_table)
         settings.set("view_mode", self.view_mode)
+        self._update_result_empty_state()
 
     def _schedule_card_view_refresh(self: Any, *, immediate: bool = False):
         self._card_refresh_pending = True

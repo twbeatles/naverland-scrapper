@@ -1,5 +1,18 @@
 # Update History
 
+## 2026-12-23: v15.18 UI/UX 전면 점검과 개선 (릴리스)
+
+- 점검 결과와 조치 U1~U25, 후속 과제 F1~F5: `docs/UI_UX_AUDIT_PLAN_2026-12-23.md`.
+- 대시보드: 원형 그래프 대신 거래 종류별 호가표·가격대 분포·단지별 비교(전세가율 포함). 수집 전에는 DB의 최근 매물로 요약.
+- 결과 표: 가격·변동·면적 순 배치, 잘림 해소, 상승 빨강·하락 파랑 통일, 추가 열 5개 표시.
+- 수집 기록: 단지별/실행별 탭, UTC 대신 PC 시각 표시.
+- 결함 수정: 저/중/고층 필터가 목록 API 층 표기를 못 읽던 문제, 표에서 보이는 결과만 저장할 때와 테마를 바꿀 때의 `NameError`.
+- 후속 과제 F1~F5: 「저장된 매물 보기」, 결과 표에서 즐겨찾기, 알림 가격 억 단위 미리보기, 접근성 이름(`src/ui/widgets/accessibility.py`),
+  지도 수집의 지역 코드 조회가 항상 비던 결함(`build_cortars_url` import 누락).
+- `APP_VERSION` v15.18, README 배지, `docs/RELEASE_NOTES_v15.18.md` 신규, `release.yml` 노트 경로 갱신.
+- 환경 주의: PySide6를 6.12.1로 덮어 올리면 `PySide6/__init__.py`가 지워질 수 있어 관련 패키지를 지우고 다시 설치한다.
+- 릴리스 방식: `v15.18` 태그 → GitHub Actions 서명 빌드·릴리스 게시·`updates/latest.json` 갱신.
+
 ## 2026-12-13: v15.17 테스트 정리·CI 전체실행·지도→묶음 (릴리스)
 
 - CI 간소화: 타이밍·구식 테스트 5종 15건 삭제(`performance_smoke`·`theme_colors`·

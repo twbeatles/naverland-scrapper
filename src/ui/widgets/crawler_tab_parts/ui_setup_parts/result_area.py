@@ -68,7 +68,7 @@ class CrawlerTabResultAreaSetupMixin:
 
         # Secondary actions live in one menu to keep the toolbar slim.
         self.btn_result_more = QPushButton("정렬·필터")
-        self.btn_result_more.setIcon(FIF.FILTER.icon())
+        self.btn_result_more.setIcon(FIF.FILTER.qicon())
         self.btn_result_more.setToolTip(
             "정렬, 상세 필터, 같은 매물 묶기, 표에 보일 항목을 바꿉니다."
         )
@@ -205,7 +205,8 @@ class CrawlerTabResultAreaSetupMixin:
 
         # Table View
         self.result_table = QTableWidget()
-        self.result_table.setColumnCount(int(getattr(self, "RESULT_COLUMN_COUNT", 25)))
+        self.result_table.setAccessibleName("수집 결과")
+        self.result_table.setColumnCount(int(getattr(self, "RESULT_COLUMN_COUNT", 31)))
         self.result_table.setHorizontalHeaderLabels(
             [
                 "단지 이름",
@@ -233,8 +234,18 @@ class CrawlerTabResultAreaSetupMixin:
                 "정보제공",
                 "중개소",
                 "전화",
+                "동일주소 최고가",
+                "동일주소 최저가",
+                "확인 유형",
+                "상세 주소",
+                "직거래",
+                "★",
             ]
         )
+        self._configure_result_columns()
+        favorite_header = self.result_table.horizontalHeaderItem(self.COL_FAVORITE)
+        if favorite_header is not None:
+            favorite_header.setToolTip("별을 누르면 즐겨찾기에 담거나 뺍니다.")
         self.result_table.setColumnHidden(self.COL_URL, True)
         self.result_table.setColumnHidden(self.COL_PRICE_SORT, True)
         self.result_table.setAlternatingRowColors(True)
@@ -244,7 +255,9 @@ class CrawlerTabResultAreaSetupMixin:
         self.result_table.setToolTip(
             "두 번 누르면 네이버 부동산 매물 페이지를 엽니다.\n오른쪽 클릭으로 그 단지의 시세 흐름을 볼 수 있습니다."
         )
-        self.result_table.doubleClicked.connect(self._open_article_url)
+        self.result_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.result_table.doubleClicked.connect(self._on_result_double_clicked)
+        self.result_table.cellClicked.connect(self._on_result_cell_clicked)
         self.result_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.result_table.customContextMenuRequested.connect(
             self._show_result_context_menu
@@ -270,7 +283,10 @@ class CrawlerTabResultAreaSetupMixin:
         if self.view_mode == "card":
             self.view_stack.setCurrentWidget(self.card_view)
 
-        self.result_empty = EmptyStateWidget(icon="SEARCH")
+        self.result_empty = EmptyStateWidget(
+            icon="SEARCH", action_text="저장된 매물 보기"
+        )
+        self.result_empty.action_clicked.connect(self._load_stored_results)
         rl.addWidget(self.result_empty, 1)
         rl.addWidget(self.view_stack, 1)
         result_tabs.addTab(result_tab, "매물 결과")
@@ -323,12 +339,171 @@ class CrawlerTabResultAreaSetupMixin:
             )
         self._update_result_empty_state()
 
+    def _configure_result_columns(self: Any):
+        """가격이 잘리지 않는 열 폭과, 매물을 비교하는 순서대로의 열 배치."""
+        from src.ui.widgets.components import configure_data_table
+
+        table = self.result_table
+        configure_data_table(
+            table,
+            widths={
+                self.COL_COMPLEX: 108,
+                self.COL_TRADE: 66,
+                self.COL_PRICE: 146,
+                self.COL_AREA: 58,
+                self.COL_PYEONG_PRICE: 124,
+                self.COL_FLOOR: 116,
+                self.COL_FEATURE: 240,
+                self.COL_DUP_COUNT: 76,
+                self.COL_NEW: 40,
+                self.COL_FAVORITE: 36,
+                self.COL_PRICE_CHANGE: 94,
+                self.COL_ASSET_TYPE: 64,
+                self.COL_PREV_JEONSE: 116,
+                self.COL_GAP_AMOUNT: 120,
+                self.COL_GAP_RATIO: 76,
+                self.COL_COLLECTED_AT: 148,
+                self.COL_LINK: 56,
+                self.COL_BROKER_OFFICE: 160,
+                self.COL_BROKER_PHONE: 112,
+                self.COL_SAME_ADDR_MAX: 124,
+                self.COL_SAME_ADDR_MIN: 124,
+                self.COL_DETAIL_ADDRESS: 200,
+            },
+            numeric=(
+                self.COL_PRICE,
+                self.COL_AREA,
+                self.COL_PYEONG_PRICE,
+                self.COL_DUP_COUNT,
+                self.COL_PREV_JEONSE,
+                self.COL_GAP_AMOUNT,
+                self.COL_GAP_RATIO,
+                self.COL_SAME_ADDR,
+                self.COL_SAME_ADDR_MAX,
+                self.COL_SAME_ADDR_MIN,
+            ),
+            signed=(self.COL_PRICE_CHANGE,),
+            badge=(self.COL_NEW, self.COL_FAVORITE),
+        )
+        # 열 번호(내부 계약)는 그대로 두고 보이는 순서만 바꾼다.
+        header = table.horizontalHeader()
+        if header is None:
+            return
+        for visual, logical in enumerate(
+            (
+                self.COL_FAVORITE,
+                self.COL_COMPLEX,
+                self.COL_TRADE,
+                self.COL_NEW,
+                self.COL_PRICE,
+                self.COL_PRICE_CHANGE,
+                self.COL_AREA,
+                self.COL_PYEONG_PRICE,
+                self.COL_FLOOR,
+                self.COL_FEATURE,
+                self.COL_DUP_COUNT,
+            )
+        ):
+            header.moveSection(header.visualIndex(logical), visual)
+
+    def _on_result_cell_clicked(self: Any, _row: int, column: int):
+        if column == self.COL_LINK:
+            self._open_article_url()
+        elif column == self.COL_FAVORITE:
+            self._toggle_result_favorite(_row)
+
+    def _toggle_result_favorite(self: Any, row: int):
+        """카드의 별과 같은 경로로 즐겨찾기를 저장한다 (표시는 저장 뒤 갱신)."""
+        item = self.result_table.item(row, self.COL_FAVORITE)
+        key = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if item is None or not key:
+            return
+        asset_type, article_id, complex_id = key
+        self.card_view.favorite_toggled.emit(
+            article_id, complex_id, asset_type, item.text() != "★"
+        )
+
+    def _load_stored_results(self: Any):
+        """DB에 저장된 최근 매물을 결과 표에 불러온다 (수집·통계 저장은 하지 않는다).
+
+        목록에 담은 단지가 있으면 그 단지만, 없으면 전체를 보여 준다.
+        사라진 매물은 빼고, 불러온 뒤 정렬·필터·저장은 수집 결과와 똑같이 동작한다.
+        """
+        from src.core.services.listing_summary import (
+            price_change_of,
+            stored_rows_to_items,
+        )
+
+        if self._is_crawl_running() or self.collected_data:
+            return
+        items = stored_rows_to_items(self.db.get_stored_listings())
+        wanted = set()
+        for row in range(self.table_list.rowCount()):
+            cid_item = self.table_list.item(row, 1)
+            asset_item = self.table_list.item(row, 2)
+            if cid_item is not None:
+                asset = asset_item.text() if asset_item is not None else "APT"
+                wanted.add((asset.strip().upper() or "APT", cid_item.text().strip()))
+        if wanted:
+            items = [i for i in items if (i["자산유형"], i["단지ID"]) in wanted]
+        if not items:
+            self.status_message.emit("목록에 담은 단지에는 저장된 매물이 없습니다.")
+            show_toast = getattr(self.window(), "show_toast", None)
+            if callable(show_toast):
+                show_toast("목록에 담은 단지에는 저장된 매물이 없습니다.")
+            return
+        found = len(items)
+        items = items[: self.STORED_RESULT_LIMIT]
+        self.collected_data = items
+        # 이미 DB에 있는 매물이므로 다시 수집할 때 "저장하지 않았다"고 묻지 않는다.
+        self._results_exported = True
+        self._rebuild_result_views_from_collected_data()
+        self._sort_results(self.combo_sort.currentText())
+        trades = [str(i["거래유형"]) for i in items]
+        changes = [price_change_of(i) for i in items]
+        self.summary_card.update_stats(
+            len(items),
+            trades.count("매매"),
+            trades.count("전세"),
+            trades.count("월세"),
+            0,
+            sum(bool(i["is_new"]) for i in items),
+            sum(c > 0 for c in changes),
+            sum(c < 0 for c in changes),
+        )
+        self.btn_save.setEnabled(True)
+        scope = "목록에 담은 단지의 " if wanted else ""
+        latest = max(str(i["마지막확인"]) for i in items)[:10]
+        self.lbl_run_summary.setText(f"{scope}저장된 매물 {len(items):,}건")
+        note = f"지금 수집한 결과가 아니라 저장된 기록입니다 (마지막 확인 {latest})."
+        if found > len(items):
+            note += f" 전체 {found:,}건 중 최근에 확인한 매물만 보여 줍니다."
+        self.lbl_run_summary_notes.setText(note)
+        self.lbl_run_summary_notes.setVisible(True)
+        self.run_summary.setVisible(True)
+        self._update_result_empty_state()
+
+    def _on_result_double_clicked(self: Any, index):
+        # 「열기」와 별 칸은 한 번 클릭으로 이미 처리했다.
+        if index.column() not in (self.COL_LINK, self.COL_FAVORITE):
+            self._open_article_url()
+
     def _sync_sort_menu_checks(self: Any, *_args):
         current = str(self.combo_sort.currentText() or "")
         for criterion, action in (
             getattr(self, "_sort_menu_actions", None) or {}
         ).items():
             action.setChecked(criterion == current)
+
+    #: 저장된 매물 보기: 표가 느려지지 않는 선에서 최근 확인 순으로 보여 준다.
+    STORED_RESULT_LIMIT = 3000
+    SHOW_STORED_ACTION = True
+
+    def _can_show_stored_results(self: Any) -> bool:
+        if not self.SHOW_STORED_ACTION or getattr(self, "collected_data", None):
+            return False
+        checker = getattr(self.db, "has_stored_listings", None)
+        return bool(callable(checker) and checker() is True)
 
     #: (제목, 설명) — 서브클래스(지도 탐색)가 첫 안내 문구를 바꿀 수 있다.
     RESULT_EMPTY_INITIAL = (
@@ -342,7 +517,23 @@ class CrawlerTabResultAreaSetupMixin:
         stack = getattr(self, "view_stack", None)
         if empty is None or stack is None:
             return
-        has_rows = int(self.result_table.rowCount() or 0) > 0
+        row_count = int(self.result_table.rowCount() or 0)
+        has_rows = row_count > 0
+        search_text = str(getattr(self, "_pending_search_text", "") or "").strip()
+        if (
+            has_rows
+            and search_text
+            and getattr(self, "view_mode", "table") != "card"
+            and all(self.result_table.isRowHidden(r) for r in range(row_count))
+        ):
+            empty.set_text(
+                "찾는 매물이 없습니다",
+                f"「{search_text}」에 맞는 결과가 없습니다. 검색어를 줄이거나 지워 보세요.",
+            )
+            empty.set_action_visible(False)
+            empty.setVisible(True)
+            stack.setVisible(False)
+            return
         if not has_rows:
             thread = getattr(self, "crawler_thread", None)
             try:
@@ -365,5 +556,6 @@ class CrawlerTabResultAreaSetupMixin:
                 )
             else:
                 empty.set_text(*self.RESULT_EMPTY_INITIAL)
+            empty.set_action_visible(not running and self._can_show_stored_results())
         empty.setVisible(not has_rows)
         stack.setVisible(has_rows)

@@ -217,7 +217,7 @@ class CrawlerTabTableRowRenderMixin:
             ratio = float(value or 0)
         except (TypeError, ValueError):
             ratio = 0.0
-        return f"{ratio:.4f}" if ratio else ""
+        return f"{ratio * 100:.1f}%" if ratio else ""
 
     def _build_row_payload_from_data(
         self: Any, data, trade_type, price_int, area_val, price_change, is_new
@@ -302,6 +302,11 @@ class CrawlerTabTableRowRenderMixin:
         return lookup
 
     def _set_result_row(self: Any, row, data):
+        from src.utils.result_columns import (
+            RESULT_EXTRA_COLUMN_DEFS,
+            result_extra_text,
+        )
+
         trade_type, price_text, price_int = self._extract_price_values(data)
         area_val = self._area_float(data.get("면적(평)", 0))
         price_change = self._normalize_price_change(
@@ -325,8 +330,10 @@ class CrawlerTabTableRowRenderMixin:
         self.result_table.setItem(row, self.COL_PRICE, QTableWidgetItem(price_text))
 
         area_text = f"{area_val}평"
-        area_item = QTableWidgetItem(f"{area_val}평")
-        area_item.setData(Qt.ItemDataRole.EditRole, float(area_val))
+        area_item = NumericSortTableWidgetItem(area_text)
+        area_item.setData(Qt.ItemDataRole.UserRole, float(area_val))
+        if area_val > 0:
+            area_item.setToolTip(f"약 {area_val / 0.3025:.0f}㎡")
         self.result_table.setItem(row, self.COL_AREA, area_item)
 
         pyeong_price_text = str(data.get("평당가_표시", "-"))
@@ -381,7 +388,18 @@ class CrawlerTabTableRowRenderMixin:
         self.result_table.setItem(
             row, self.COL_COLLECTED_AT, QTableWidgetItem(collect_time)
         )
-        self.result_table.setItem(row, self.COL_LINK, QTableWidgetItem("🔗"))
+        self.result_table.setItem(row, self.COL_LINK, QTableWidgetItem("열기"))
+        favorite_key = self._favorite_key_for_item(data)
+        is_favorite = bool(data.get("is_favorite"))
+        favorite_item = QTableWidgetItem(
+            ("★" if is_favorite else "☆") if favorite_key else ""
+        )
+        favorite_item.setData(Qt.ItemDataRole.UserRole, favorite_key)
+        favorite_item.setData(
+            Qt.ItemDataRole.AccessibleTextRole,
+            "즐겨찾기에 담김" if is_favorite else "즐겨찾기에 담기",
+        )
+        self.result_table.setItem(row, self.COL_FAVORITE, favorite_item)
 
         article_url = get_article_url(
             data.get("단지ID", ""),
@@ -394,37 +412,14 @@ class CrawlerTabTableRowRenderMixin:
         sort_item.setData(Qt.ItemDataRole.EditRole, int(price_int))
         self.result_table.setItem(row, self.COL_PRICE_SORT, sort_item)
 
-        confirm_text = str(data.get("확인일", "") or "")
-        building_text = str(data.get("동", "") or "")
-        area_name_text = str(data.get("타입명", "") or "")
-        same_addr_raw = data.get("동일주소건수", 0)
-        try:
-            same_addr_text = str(int(same_addr_raw or 0) or "")
-        except (TypeError, ValueError):
-            same_addr_text = str(same_addr_raw or "")
-        cp_text = str(data.get("정보제공", "") or "")
-        broker_office_text = str(data.get("부동산상호", "") or "")
-        broker_phone_text = str(data.get("전화1", "") or "")
-        if hasattr(self, "COL_CONFIRM_DATE"):
-            self.result_table.setItem(
-                row, self.COL_CONFIRM_DATE, QTableWidgetItem(confirm_text)
-            )
-            self.result_table.setItem(
-                row, self.COL_BUILDING, QTableWidgetItem(building_text)
-            )
-            self.result_table.setItem(
-                row, self.COL_AREA_NAME, QTableWidgetItem(area_name_text)
-            )
-            self.result_table.setItem(
-                row, self.COL_SAME_ADDR, QTableWidgetItem(same_addr_text)
-            )
-            self.result_table.setItem(row, self.COL_CP, QTableWidgetItem(cp_text))
-            self.result_table.setItem(
-                row, self.COL_BROKER_OFFICE, QTableWidgetItem(broker_office_text)
-            )
-            self.result_table.setItem(
-                row, self.COL_BROKER_PHONE, QTableWidgetItem(broker_phone_text)
-            )
+        extra_texts = []
+        for defn in RESULT_EXTRA_COLUMN_DEFS:
+            col = self.EXTRA_COLUMN_BY_ID.get(defn["id"])
+            if col is None:
+                continue
+            extra_text = result_extra_text(defn["id"], data.get(defn["key"], ""))
+            extra_texts.append(extra_text)
+            self.result_table.setItem(row, col, QTableWidgetItem(extra_text))
 
         payload = self._build_row_payload_from_data(
             data=data,
@@ -454,16 +449,9 @@ class CrawlerTabTableRowRenderMixin:
                 gap_amount_text,
                 gap_ratio_text,
                 collect_time,
-                "🔗",
                 article_url,
                 price_sort_text,
-                confirm_text,
-                building_text,
-                area_name_text,
-                same_addr_text,
-                cp_text,
-                broker_office_text,
-                broker_phone_text,
+                *extra_texts,
             ]
         )
         while len(self._row_search_cache) <= row:

@@ -86,6 +86,9 @@ class AppLifecycleBootstrapMixin:
 
         # UI 초기화
         self._init_ui()
+        from src.ui.widgets.accessibility import apply_accessible_names
+
+        apply_accessible_names(self)
         self._apply_domain_stylesheet(self.current_theme)
         apply_wheel_guard_recursively(self, self._input_wheel_guard)
         self._init_menu()
@@ -98,7 +101,6 @@ class AppLifecycleBootstrapMixin:
         # 윈도우 설정
         self._restore_window_geometry()
 
-        self.show_toast(f"환영합니다! {APP_TITLE} {APP_VERSION}입니다.")
         startup_notice = ""
         try:
             startup_notice = self.db.get_startup_recovery_notice()

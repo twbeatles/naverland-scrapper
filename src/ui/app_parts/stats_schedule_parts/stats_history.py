@@ -78,7 +78,7 @@ class AppStatsScheduleStatsHistoryMixin:
         count = len(linked or [])
         message = (
             f"이 실행과 연결된 수집 기록 {count}건입니다. "
-            "「수집 기록」에서 단지를 두 번 누르면 시세 흐름을 엽니다."
+            "「단지별 기록」에서 단지를 두 번 누르면 시세 흐름을 엽니다."
             if count
             else "이 실행과 연결된 수집 기록이 없습니다."
         )
@@ -93,6 +93,8 @@ class AppStatsScheduleStatsHistoryMixin:
     def _load_run_history(self: Any):
         """E5: 실행 단위 기록(수동·예약 공통). running은 종료 미확인으로 보여 준다."""
         from PySide6.QtCore import Qt
+
+        from src.utils.helpers import DateTimeHelper
 
         table = getattr(self, "run_history_table", None)
         if table is None:
@@ -123,7 +125,9 @@ class AppStatsScheduleStatsHistoryMixin:
                 if status == "running":
                     reason = reason or "이전 실행이 끝나기 전 앱이 닫혔습니다."
                 cause = " / ".join(part for part in (reason, note) if part)
-                anchor = QTableWidgetItem(str(run.get("started_at", "") or ""))
+                anchor = QTableWidgetItem(
+                    DateTimeHelper.utc_to_local(run.get("started_at"))
+                )
                 try:
                     anchor.setData(
                         Qt.ItemDataRole.UserRole, str(run.get("run_id", "") or "")
@@ -172,8 +176,15 @@ class AppStatsScheduleStatsHistoryMixin:
             table.blockSignals(False)
             table.setUpdatesEnabled(True)
             table.setSortingEnabled(prev_sorting)
+        empty = getattr(self, "run_history_empty_label", None)
+        if empty is not None:
+            has_rows = table.rowCount() > 0
+            empty.setVisible(not has_rows)
+            table.setVisible(has_rows)
 
     def _load_history(self: Any):
+        from src.utils.helpers import DateTimeHelper
+
         self._load_run_history()
         self.history_table.blockSignals(True)
         self.history_table.setUpdatesEnabled(False)
@@ -229,7 +240,11 @@ class AppStatsScheduleStatsHistoryMixin:
                 self.history_table.setItem(
                     row_idx, 7, QTableWidgetItem(str(item_count))
                 )
-                self.history_table.setItem(row_idx, 8, QTableWidgetItem(crawled_at))
+                self.history_table.setItem(
+                    row_idx,
+                    8,
+                    QTableWidgetItem(DateTimeHelper.utc_to_local(crawled_at)),
+                )
         finally:
             self.history_table.blockSignals(False)
             self.history_table.setUpdatesEnabled(True)
@@ -280,9 +295,11 @@ class AppStatsScheduleStatsHistoryMixin:
 
     def _current_stats_complex_name(self: Any) -> str:
         text = str(self.stats_complex_combo.currentText() or "")
-        return re.sub(r"\s*\([A-Z]+:[^)]*\)\s*$", "", text).strip() or text
+        return re.sub(r"\s*\([^()]*\)\s*$", "", text).strip() or text
 
     def _load_stats_complexes(self: Any):
+        from src.utils.ui_labels import asset_label
+
         current_key = self.stats_complex_combo.currentData()
         self.stats_complex_combo.blockSignals(True)
         try:
@@ -303,7 +320,7 @@ class AppStatsScheduleStatsHistoryMixin:
                 display_name = str(name or f"단지_{cid_text}")
                 combo_data = (asset_token, cid_text)
                 self.stats_complex_combo.addItem(
-                    f"{display_name} ({asset_token}:{cid_text})", combo_data
+                    f"{display_name} ({asset_label(asset_token)} {cid_text})", combo_data
                 )
             if current_key:
                 idx = self._find_stats_complex_index(current_key)
@@ -525,13 +542,8 @@ class AppStatsScheduleStatsHistoryMixin:
                     )
                 else:
                     delta_text = "-"
-                delta_item = _numeric_item(delta_text, delta)
-                if delta:
-                    # 국내 시세 표기 관례: 상승 빨강, 하락 파랑.
-                    delta_item.setForeground(
-                        QColor("#ef4444" if delta > 0 else "#3b82f6")
-                    )
-                self.stats_table.setItem(row, 7, delta_item)
+                # 상승 빨강·하락 파랑은 표의 DataCellDelegate가 테마에 맞춰 칠한다.
+                self.stats_table.setItem(row, 7, _numeric_item(delta_text, delta))
         finally:
             self.stats_table.blockSignals(False)
             self.stats_table.setUpdatesEnabled(True)
@@ -628,7 +640,7 @@ class AppStatsScheduleStatsHistoryMixin:
         if idx < 0:
             return str(key)
         text = str(self.stats_complex_combo.itemText(idx) or "")
-        return re.sub(r"\s*\([A-Z]+:[^)]*\)\s*$", "", text).strip() or text
+        return re.sub(r"\s*\([^()]*\)\s*$", "", text).strip() or text
 
     def _current_stats_key_text(self: Any) -> str:
         asset_type, cid = self._split_stats_key(self.stats_complex_combo.currentData())

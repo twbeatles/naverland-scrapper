@@ -44,6 +44,8 @@ DEFAULT_WINDOW_HEIGHT = 800
 MIN_WINDOW_WIDTH = 960
 MIN_WINDOW_HEIGHT = 640
 SCREEN_MARGIN = 40
+# 이보다 좁은 창에서는 내비게이션을 아이콘만 남겨 본문 폭을 확보한다.
+NAV_EXPAND_MIN_WINDOW = 1100
 
 
 def preferred_window_size(avail_width: int, avail_height: int) -> tuple[int, int]:
@@ -59,9 +61,9 @@ def preferred_window_size(avail_width: int, avail_height: int) -> tuple[int, int
 
 # --- semantic colors (domain chrome keeps amber identity; not SRT/KTX red/blue) ---
 ACCENT_DARK = "#f59e0b"
-ACCENT_LIGHT = "#0ea5e9"
+ACCENT_LIGHT = "#0369a1"  # 흰 바탕 글자 대비 5.9:1
 TEXT_SECONDARY_DARK = "#b6b6c6"
-TEXT_SECONDARY_LIGHT = "#64748b"
+TEXT_SECONDARY_LIGHT = "#55637a"
 
 
 def _resolve_theme_key(theme_name: str | None) -> str:

@@ -1,5 +1,5 @@
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 try:
@@ -149,6 +149,20 @@ class DateTimeHelper:
     @staticmethod
     def now_string(fmt="%Y-%m-%d %H:%M:%S"):
         return datetime.now().strftime(fmt)
+
+    @staticmethod
+    def utc_to_local(text, fmt="%Y-%m-%d %H:%M"):
+        """SQLite ``CURRENT_TIMESTAMP``(UTC)를 PC 시각으로. 시각이 없으면 그대로 둔다."""
+        raw = str(text or "").strip()
+        if len(raw) <= 10:
+            return raw
+        try:
+            parsed = datetime.fromisoformat(raw)
+        except ValueError:
+            return raw
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone().strftime(fmt)
 
     @staticmethod
     def file_timestamp():

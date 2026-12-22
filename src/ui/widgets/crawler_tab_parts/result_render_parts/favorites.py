@@ -95,6 +95,20 @@ class CrawlerTabFavoriteRenderMixin:
             if payload_key == favorite_key:
                 payload["is_favorite"] = favorite_state
 
+        from PySide6.QtCore import Qt
+
+        # 정렬하면 행 순서가 캐시와 달라지므로 별 칸이 가진 키로 찾는다.
+        for row in range(self.result_table.rowCount()):
+            cell = self.result_table.item(row, self.COL_FAVORITE)
+            if cell is None:
+                continue
+            if tuple(cell.data(Qt.ItemDataRole.UserRole) or ()) == favorite_key:
+                cell.setText("★" if favorite_state else "☆")
+                cell.setData(
+                    Qt.ItemDataRole.AccessibleTextRole,
+                    "즐겨찾기에 담김" if favorite_state else "즐겨찾기에 담기",
+                )
+
         self.card_view.update_favorite_state(
             lambda item: self._favorite_key_for_item(item) == favorite_key,
             lambda _item: favorite_state,

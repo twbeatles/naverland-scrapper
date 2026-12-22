@@ -2,14 +2,27 @@ from src.ui.styles_parts.colors import COLORS
 
 _CHECK_ICON_CACHE: dict[str, str] = {}
 
+_CHECK_PATH = "M4.5 10.5l3.5 3.5 7.5-8"
+_CHEVRON_PATH = "M5 7.5l5 5 5-5"
+_CHEVRON_UP_PATH = "M5 12.5l5-5 5 5"
+
 
 def _check_icon_path(color: str) -> str:
-    """체크 표시 SVG를 임시 폴더에 만들어 QSS ``url()``로 쓸 경로를 돌려준다.
+    return _line_icon_path("check", _CHECK_PATH, color)
+
+
+def _chevron_icon_path(color: str) -> str:
+    return _line_icon_path("chevron", _CHEVRON_PATH, color)
+
+
+def _line_icon_path(name: str, d: str, color: str) -> str:
+    """선 아이콘 SVG를 임시 폴더에 만들어 QSS ``url()``로 쓸 경로를 돌려준다.
 
     QSS는 indicator 안에 글리프를 직접 그릴 수 없어 이미지 파일이 필요하다.
-    만들지 못하면 빈 문자열을 돌려주고, 그 경우 체크는 색 채움으로만 보인다.
+    만들지 못하면 빈 문자열을 돌려준다(체크는 색 채움으로만, 화살표는 생략).
     """
-    cached = _CHECK_ICON_CACHE.get(color)
+    cache_key = f"{name}_{color}"
+    cached = _CHECK_ICON_CACHE.get(cache_key)
     if cached is not None:
         return cached
     path = ""
@@ -19,10 +32,10 @@ def _check_icon_path(color: str) -> str:
 
         folder = Path(tempfile.gettempdir()) / "naverland-scrapper-ui"
         folder.mkdir(parents=True, exist_ok=True)
-        target = folder / f"check_{color.lstrip('#')}.svg"
+        target = folder / f"{name}_{color.lstrip('#')}.svg"
         svg = (
             '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">'
-            f'<path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="{color}" stroke-width="2.4"'
+            f'<path d="{d}" fill="none" stroke="{color}" stroke-width="2.4"'
             ' stroke-linecap="round" stroke-linejoin="round"/></svg>'
         )
         if not target.exists() or target.read_text(encoding="utf-8") != svg:
@@ -30,7 +43,7 @@ def _check_icon_path(color: str) -> str:
         path = target.as_posix()
     except Exception:
         path = ""
-    _CHECK_ICON_CACHE[color] = path
+    _CHECK_ICON_CACHE[cache_key] = path
     return path
 
 
@@ -54,6 +67,9 @@ def _generate_stylesheet(theme: str = "dark") -> str:
     checkbox_bg = "transparent" if is_dark else "#ffffff"
     # 어두운 테마의 강조색(호박색) 위에는 짙은 체크, 밝은 테마의 파란색 위에는 흰 체크.
     check_icon = _check_icon_path("#1a1a26" if is_dark else "#ffffff")
+    chevron_color = "#b6b6c6" if is_dark else "#55637a"
+    chevron_icon = _chevron_icon_path(chevron_color)
+    chevron_up_icon = _line_icon_path("chevron-up", _CHEVRON_UP_PATH, chevron_color)
     start_gradient = c["accent"]
     start_hover = c["accent_hover"]
     progress_gradient = c["accent"]
@@ -231,7 +247,7 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTimeEdit {{
     selection-color: {select_text};
     min-height: 24px;
 }}
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QTimeEdit:focus {{
     border: {focus_border_width} solid {c["border_focus"]};
     background-color: {c["bg_input_focus"]};
 }}
@@ -272,14 +288,37 @@ QComboBox QAbstractItemView::item:disabled {{
 }}
 QComboBox::drop-down {{
     border: none;
-    padding-right: 10px;
+    width: 28px;
 }}
 QComboBox::down-arrow {{
-    image: none;
-    border-left: 5px solid transparent;
-    border-right: 5px solid transparent;
-    border-top: 6px solid {c["accent"]};
-    margin-right: 8px;
+    image: url({chevron_icon});
+    width: 16px;
+    height: 16px;
+}}
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+    subcontrol-origin: border;
+    width: 22px;
+    border: none;
+    background: transparent;
+}}
+QAbstractSpinBox::up-button {{
+    subcontrol-position: top right;
+}}
+QAbstractSpinBox::down-button {{
+    subcontrol-position: bottom right;
+}}
+QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{
+    background-color: {c["dropdown_hover"]};
+}}
+QAbstractSpinBox::up-arrow {{
+    image: url({chevron_up_icon});
+    width: 12px;
+    height: 12px;
+}}
+QAbstractSpinBox::down-arrow {{
+    image: url({chevron_icon});
+    width: 12px;
+    height: 12px;
 }}
 
 /* === Table === */
@@ -294,22 +333,27 @@ QTableWidget {{
 }}
 QHeaderView::section {{
     background-color: {c["bg_header"]};
-    padding: 10px 8px;
+    padding: 8px 8px;
     border: none;
-    color: {c["accent"]};
-    font-weight: 700;
+    color: {c["text_secondary"]};
+    font-weight: 600;
     font-size: 12px;
-    border-bottom: 2px solid {c["accent_border"]};
+    border-bottom: 1px solid {c["border"]};
+}}
+QTableCornerButton::section {{
+    background-color: {c["bg_header"]};
+    border: none;
 }}
 QTableWidget::item {{
-    padding: 8px;
+    padding: 4px 8px;
     border-bottom: 1px solid {c["border_table_item"]};
-}}
-QTableWidget::item:selected {{
-    background-color: {c["accent_bg"]};
 }}
 QTableWidget::item:hover {{
     background-color: {c["hover_faint"]};
+}}
+QTableWidget::item:selected {{
+    background-color: {c["select_bg"]};
+    color: {select_text};
 }}
 
 /* === Scrollbars === */
@@ -580,8 +624,8 @@ QLabel#emptyStateDesc {{
 QFrame#summaryCard {{
     background-color: {c["summary_bg"]};
     border: 1px solid {c["border_subtle"]};
-    border-radius: 14px;
-    padding: 14px 18px;
+    border-radius: 8px;
+    padding: 0px;
 }}
 QLabel#summaryTitle {{
     font-size: 11px;
@@ -600,8 +644,8 @@ QFrame#articleCard {{
     background-color: {c["card_bg"]};
     color: {c["text_primary"]};
     border: 1px solid {c["card_border"]};
-    border-radius: 14px;
-    padding: 16px;
+    border-radius: 12px;
+    padding: 0px;
 }}
 QFrame#articleCard:hover {{
     background-color: {c["card_bg_hover"]};
@@ -617,7 +661,7 @@ QFrame#statCard {{
     background-color: {c["stat_card_bg"]};
     border: 1px solid {c["border_subtle"]};
     border-radius: 8px;
-    padding: 16px;
+    padding: 0px;
 }}
 QLabel#statCardTitle {{
     font-size: 11px;
@@ -706,9 +750,9 @@ QLabel#filterBadgeOff {{
 
 /* === Semantic Button Roles === */
 QPushButton#primaryBtn {{
-    background-color: {c["success"]};
+    background-color: {c["primary_btn"]};
     color: #ffffff;
-    border: 1px solid {c["success_border"]};
+    border: 1px solid {c["primary_btn"]};
     border-radius: 7px;
     padding: 7px 18px;
     font-weight: 700;
@@ -716,7 +760,7 @@ QPushButton#primaryBtn {{
     min-height: 32px;
 }}
 QPushButton#primaryBtn:hover {{
-    background-color: {c["success_hover"]};
+    background-color: {c["primary_btn_hover"]};
 }}
 QPushButton#primaryBtn:pressed {{
     background: {c["success_pressed"]};
@@ -784,6 +828,23 @@ QPushButton#secondaryBtn:disabled {{
     border-color: transparent;
 }}
 
+/* 키보드로 이동할 때 지금 어느 버튼인지 보이게 한다. */
+QPushButton:focus,
+QPushButton#secondaryBtn:focus,
+QPushButton#dangerBtn:focus,
+QPushButton#iconButton:focus {{
+    border-color: {c["border_focus"]};
+}}
+QPushButton#primaryBtn:focus {{
+    border: 2px solid {c["text_primary"]};
+}}
+QPushButton#disclosureBtn:focus {{
+    background: {c["hover_light"]};
+}}
+QCheckBox:focus {{
+    color: {c["accent"]};
+}}
+
 /* === UX refresh: page header / section text / disclosure === */
 QLabel#pageTitle {{
     font-size: 20px;
@@ -840,8 +901,7 @@ QWidget#actionBar {{
 }}
 QFrame#runSummary {{
     background-color: {c["bg_card"]};
-    border: 1px solid {c["border_subtle"]};
-    border-left: 3px solid {c["accent"]};
+    border: 1px solid {c["accent"]};
     border-radius: 8px;
 }}
 QLabel#runSummaryTitle {{

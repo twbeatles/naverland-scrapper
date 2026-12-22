@@ -74,6 +74,9 @@ class CrawlerTabIOActionsMixin:
     @staticmethod
     def _export_identity_key_for_item(item: Any):
         """내보내기 매칭 키. URL이 있으면 URL, 없으면 화면 표시 지문."""
+        # mixin에서 직접 불려 파사드 전역이 없으므로 여기서 가져온다.
+        from src.utils.helpers import get_article_url
+
         url = get_article_url(
             item.get("단지ID", ""),
             item.get("매물ID", ""),

@@ -28,6 +28,7 @@ from src.core.services.keyword_search import (
     fetch_search_page_with_fallback,
     is_rate_limit_error,
 )
+from src.ui.widgets.accessibility import apply_accessible_names
 from src.utils.ui_labels import asset_label
 
 _SUGGEST_DEBOUNCE_MS = 400
@@ -291,6 +292,7 @@ class KeywordSearchDialog(QDialog):
         self._has_more = False
         self._busy = False
         self._setup_ui()
+        apply_accessible_names(self)
 
     def _setup_ui(self):
         self.setWindowTitle("지역 찾기" if self._mode == "region" else "단지 찾기")
@@ -813,6 +815,7 @@ class RecentSearchDialog(QDialog):
         self.history_manager = history_manager
         self.selected_search = None
         self._setup_ui()
+        apply_accessible_names(self)
 
     def _setup_ui(self):
         self.setWindowTitle("최근 수집 조건")

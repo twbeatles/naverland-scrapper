@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.core.export import ExcelTemplate
+from src.ui.widgets.accessibility import apply_accessible_names
 
 
 class ExcelTemplateDialog(QDialog):
@@ -24,6 +25,7 @@ class ExcelTemplateDialog(QDialog):
         self.setMinimumSize(400, 500)
         self._columns, self._order = self._normalize_template(current_template)
         self._setup_ui()
+        apply_accessible_names(self)
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)

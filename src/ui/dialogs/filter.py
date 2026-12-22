@@ -18,6 +18,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from src.ui.widgets.accessibility import apply_accessible_names
+
 
 class MultiSelectDialog(QDialog):
     def __init__(self, title, items, parent=None, preselected=None, hint=""):
@@ -28,6 +30,7 @@ class MultiSelectDialog(QDialog):
         self._preselected = list(preselected or [])
         self._hint = str(hint or "")
         self._setup_ui(items)
+        apply_accessible_names(self)
 
     def _setup_ui(self, items):
         layout = QVBoxLayout(self)
@@ -141,6 +144,7 @@ class AdvancedFilterDialog(QDialog):
         self.setMinimumWidth(450)
         self._filters = None
         self._setup_ui()
+        apply_accessible_names(self)
         if current_filters:
             self._apply_filters_to_ui(current_filters)
 

@@ -56,6 +56,8 @@ class GeoCrawlerTab(CrawlerTab):
         except (TypeError, ValueError):
             return float(default)
 
+    # 저장된 매물은 단지 목록이 있는 「매물 수집」에서 불러온다.
+    SHOW_STORED_ACTION = False
     RESULT_EMPTY_INITIAL = (
         "아직 찾은 매물이 없습니다",
         "왼쪽에서 위치를 정한 뒤 「탐색 시작」을 눌러 주세요.",
@@ -90,7 +92,7 @@ class GeoCrawlerTab(CrawlerTab):
         place_row = QHBoxLayout()
         place_row.setSpacing(8)
         self.btn_find_region = QPushButton("지역 찾기")
-        self.btn_find_region.setIcon(FIF.SEARCH.icon())
+        self.btn_find_region.setIcon(FIF.SEARCH.qicon())
         self.btn_find_region.setObjectName("secondaryBtn")
         self.btn_find_region.setToolTip(
             "동·구 이름이나 실제 주소로 검색해 탐색할 위치를 정합니다. (예: 반포동, 분당구, 서울특별시 서초구 반포동)"

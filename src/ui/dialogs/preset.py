@@ -7,6 +7,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from src.ui.widgets.accessibility import apply_accessible_names
+
 
 class PresetDialog(QDialog):
     def __init__(self, parent=None, preset_manager=None):
@@ -14,6 +16,7 @@ class PresetDialog(QDialog):
         self.preset_manager = preset_manager
         self.selected_preset = None
         self._setup_ui()
+        apply_accessible_names(self)
 
     def _setup_ui(self):
         self.setWindowTitle("저장한 조건 불러오기")

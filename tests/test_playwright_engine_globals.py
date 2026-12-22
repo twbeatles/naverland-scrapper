@@ -11,6 +11,7 @@ REQUIRED_GLOBALS = (
     "build_geo_map_url",
     "build_complex_page_url",
     "build_single_markers_url",
+    "build_cortars_url",
     "build_complex_overview_url",
     "viewport_bounds",
     "normalize_marker_payload",
