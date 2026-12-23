@@ -1,6 +1,6 @@
 # fin.land 전면 전환 대응 개선 계획 (2026-10-22)
 
-근거 실측: [`NAVER_LAND_SURVEY_2026-10-22.md`](./NAVER_LAND_SURVEY_2026-10-22.md)
+근거 실측: 2026-10-22 조사(git 이력). 최신 실측은 [`NAVER_LAND_SURVEY_2026-12-06.md`](./NAVER_LAND_SURVEY_2026-12-06.md)
 
 ## 목표
 

@@ -58,7 +58,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "fast-anything port $id failed" }
           }
           # R5: 포트가 원본과 달라지면 릴리스를 중단한다. recordings를
-          # 고쳐서 통과시키지 않는다(RUST_PORT_HANDOVER 규칙).
+          # 고쳐서 통과시키지 않는다(포트 작업 규칙).
           foreach ($id in @(
             'src.core.services.fin_land_codec.lz_decompress_from_uri',
             'src.core.services.fin_land_codec.decode_layer_stack',

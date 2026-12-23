@@ -15,11 +15,11 @@
   re-check: bbox-only also answers 200 with markers, but the site still sends
   ``cortarNo`` resolved via ``/api/cortars`` alongside the bbox, so keep it).
 
-2026-11-25 live re-check notes (docs/NAVER_LAND_SURVEY_2026-11-25.md):
+2026-11-25 live re-check notes (latest: docs/NAVER_LAND_SURVEY_2026-12-06.md):
 - fin/new/m entry points and front-api contracts unchanged; live-smoke all green.
 - Desktop UA refreshed to Chrome/158 to match current stable (was 141, 2026-10-22).
 
-2026-10-22 live probe notes (fin.land full switch, docs/NAVER_LAND_SURVEY_2026-10-22.md):
+2026-10-22 live probe notes (fin.land full switch):
 - fin.land ``/map?layer=`` SPA is the primary site; m.land already redirects there.
 - front-api answers 200 to in-browser ``fetch`` from a fin.land origin page
   (no cookies needed) but 429 to out-of-browser requests and to any
